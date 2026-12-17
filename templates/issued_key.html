@@ -1,0 +1,1 @@
+{% extends 'base.html' %}{% block title %}New client key{% endblock %}{% block content %}<div class="card"><h2>API key for {{ name }}</h2><p>Copy this key now. It will not be shown again.</p><pre>{{ token }}</pre><a href="{{ url_for('api_docs') }}">See API documentation</a></div>{% endblock %}

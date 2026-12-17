@@ -1,0 +1,20 @@
+{% extends 'base.html' %}{% block title %}API documentation{% endblock %}{% block content %}
+<h2>External software API</h2><div class="card"><h3>Registration</h3><p>Ask the gateway administrator to register your software by name in the dashboard. The administrator will give you a client API key. Store it securely on your server. If it is lost or exposed, ask the administrator to revoke it and create a replacement.</p></div>
+<div class="card"><h3>Generate text</h3><p><code>POST /api/v1/generate</code> with <code>Content-Type: application/json</code> and <code>Authorization: Bearer YOUR_CLIENT_KEY</code>. Send a non-empty text prompt up to 16,000 characters. The administrator selects the provider and model.</p>
+<pre>curl -X POST "https://YOUR_USERNAME.pythonanywhere.com/api/v1/generate" \
+  -H "Authorization: Bearer YOUR_CLIENT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"Write a short greeting"}'</pre>
+<p>Success (HTTP 200):</p><pre>{"output":"Hello!","provider":"openai","model":"gpt-4o-mini"}</pre>
+<p>Python example:</p><pre>import requests
+
+response = requests.post(
+    "https://YOUR_USERNAME.pythonanywhere.com/api/v1/generate",
+    headers={"Authorization": "Bearer YOUR_CLIENT_KEY"},
+    json={"prompt": "Write a short greeting"},
+    timeout=40,
+)
+response.raise_for_status()
+print(response.json()["output"])</pre></div>
+<div class="card"><h3>Errors</h3><p>All API errors have this shape: <code>{"error":{"code":"invalid_request","message":"..."}}</code>.</p><table><tr><th>HTTP</th><th>Code</th><th>Meaning</th></tr><tr><td>400</td><td>invalid_request</td><td>Prompt missing, invalid, or too long</td></tr><tr><td>401</td><td>unauthorized</td><td>Client key missing, wrong, or revoked</td></tr><tr><td>413</td><td>payload_too_large</td><td>Request body exceeds 64 KB</td></tr><tr><td>502</td><td>provider_error</td><td>Provider rejected the request or returned an invalid response</td></tr><tr><td>503</td><td>provider_unavailable</td><td>Active provider key is not configured or cannot be decrypted</td></tr><tr><td>504</td><td>provider_timeout</td><td>Provider did not respond within 30 seconds</td></tr></table></div>
+{% endblock %}
