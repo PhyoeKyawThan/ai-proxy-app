@@ -208,8 +208,14 @@ def create_app(test_config=None):
         try:
             output = call_provider(settings["provider"], settings["model"], provider_key, body["prompt"], app.config["PROVIDER_TIMEOUT"])
         except requests.Timeout:
+            app.logger.warning("Provider timeout: provider=%s", settings["provider"])
             return error("provider_timeout", "AI provider timed out", 504)
-        except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else "unknown"
+            app.logger.warning("Provider HTTP error: provider=%s status=%s", settings["provider"], status)
+            return error("provider_error", "AI provider request failed", 502)
+        except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as exc:
+            app.logger.warning("Provider error: provider=%s type=%s", settings["provider"], type(exc).__name__)
             return error("provider_error", "AI provider request failed", 502)
         return jsonify(output=output, provider=settings["provider"], model=settings["model"])
 
