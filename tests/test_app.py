@@ -82,7 +82,7 @@ class GatewayTests(unittest.TestCase):
         csrf = self.login()
         token = self.register(csrf)
         self.client.post("/providers/gemini", data={"csrf": csrf, "api_key": "gemini-secret"})
-        self.client.post("/settings", data={"csrf": csrf, "provider": "gemini", "model": "gemini-2.5-flash"})
+        self.client.post("/settings", data={"csrf": csrf, "provider": "gemini", "model": "gemini-3.5-flash-lite"})
         headers = {"Authorization": f"Bearer {token}"}
         with patch("app.call_provider", return_value="Hi!"):
             response = self.client.post("/api/v1/generate", json={"prompt": "Hi"}, headers=headers)
@@ -98,7 +98,7 @@ class GatewayTests(unittest.TestCase):
         post.return_value.json.return_value = {"choices": [{"message": {"content": "OpenAI output"}}]}
         self.assertEqual(call_provider("openai", "gpt-4o-mini", "key", "Hi", 30), "OpenAI output")
         post.return_value.json.return_value = {"candidates": [{"content": {"parts": [{"text": "Gemini output"}]}}]}
-        self.assertEqual(call_provider("gemini", "gemini-2.5-flash", "key", "Hi", 30), "Gemini output")
+        self.assertEqual(call_provider("gemini", "gemini-3.5-flash-lite", "key", "Hi", 30), "Gemini output")
         self.assertIn("x-goog-api-key", post.call_args.kwargs["headers"])
 
 

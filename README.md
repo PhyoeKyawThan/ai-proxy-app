@@ -85,6 +85,8 @@ PythonAnywhere [documents Flask WSGI setup](https://help.pythonanywhere.com/page
 
 If `/api/v1/generate` returns `502 provider_error`, check the PythonAnywhere web app error log for `Provider HTTP error: provider=... status=...`. A provider HTTP status can point to an invalid key, unavailable model, quota, or outbound access issue. The app logs the provider name and status, not the API key or prompt. If the endpoint returns `504 provider_timeout`, check that the selected provider's endpoint is reachable from your PythonAnywhere account and that its key and model are configured. Reload the web app after pulling code updates.
 
+For a Gemini HTTP 404, check the **Active provider** section of the dashboard. Set provider to Gemini and enter a Gemini model ID available to your API key, such as `gemini-3.5-flash-lite`, then save. A model selected for OpenAI will not work with Gemini. Existing saved settings are not overwritten by code updates.
+
 ## Tests
 
 ```bash
