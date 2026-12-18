@@ -138,7 +138,8 @@ def create_app(test_config=None):
         settings = db().execute("SELECT provider, model FROM settings WHERE id=1").fetchone()
         configured = {r["provider"] for r in db().execute("SELECT provider FROM provider_keys")}
         clients = db().execute("SELECT id, name, created_at, revoked_at, request_limit FROM clients ORDER BY id DESC").fetchall()
-        return render_template("dashboard.html", settings=settings, configured=configured, clients=clients)
+        active_client_count = sum(client["revoked_at"] is None for client in clients)
+        return render_template("dashboard.html", settings=settings, configured=configured, clients=clients, active_client_count=active_client_count)
 
     @app.post("/providers/<provider>")
     @admin_required

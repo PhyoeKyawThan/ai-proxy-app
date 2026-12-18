@@ -46,7 +46,11 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(self.client.get("/dashboard").status_code, 302)
         self.assertEqual(self.client.post("/clients", data={"name": "X"}).status_code, 400)
         self.login()
-        self.assertEqual(self.client.get("/dashboard").status_code, 200)
+        dashboard = self.client.get("/dashboard")
+        self.assertEqual(dashboard.status_code, 200)
+        for action in (b"/settings", b"/providers/openai", b"/providers/gemini", b"/clients"):
+            self.assertIn(action, dashboard.data)
+        self.assertIn(b"/static/style.css", dashboard.data)
 
     def test_register_revoke_and_authentication(self):
         csrf = self.login()
