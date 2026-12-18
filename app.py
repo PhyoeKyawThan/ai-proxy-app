@@ -2,6 +2,7 @@ import hashlib
 import os
 import secrets
 import sqlite3
+import time
 from functools import wraps
 from pathlib import Path
 
@@ -13,6 +14,16 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 DEFAULT_MODELS = {"openai": "gpt-4o-mini", "gemini": "gemini-3.5-flash-lite"}
 MAX_PROMPT = 16000
+DEFAULT_REQUEST_LIMIT = 60
+MAX_REQUEST_LIMIT = 10000
+
+
+def parse_request_limit(value):
+    try:
+        limit = int(value)
+    except (TypeError, ValueError):
+        return None
+    return limit if 1 <= limit <= MAX_REQUEST_LIMIT else None
 
 
 def create_app(test_config=None):
@@ -58,10 +69,16 @@ def create_app(test_config=None):
             CREATE TABLE IF NOT EXISTS clients (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
                 key_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                revoked_at TEXT
+                revoked_at TEXT, request_limit INTEGER NOT NULL DEFAULT 60
+            );
+            CREATE TABLE IF NOT EXISTS client_usage (
+                client_id INTEGER PRIMARY KEY REFERENCES clients(id) ON DELETE CASCADE,
+                window_start INTEGER NOT NULL, request_count INTEGER NOT NULL
             );
             INSERT OR IGNORE INTO settings(id, provider, model) VALUES (1, 'openai', 'gpt-4o-mini');
         """)
+        if "request_limit" not in {row["name"] for row in db().execute("PRAGMA table_info(clients)")}:
+            db().execute("ALTER TABLE clients ADD COLUMN request_limit INTEGER NOT NULL DEFAULT 60")
         db().commit()
 
     @app.cli.command("set-admin-password")
@@ -120,7 +137,7 @@ def create_app(test_config=None):
     def dashboard():
         settings = db().execute("SELECT provider, model FROM settings WHERE id=1").fetchone()
         configured = {r["provider"] for r in db().execute("SELECT provider FROM provider_keys")}
-        clients = db().execute("SELECT id, name, created_at, revoked_at FROM clients ORDER BY id DESC").fetchall()
+        clients = db().execute("SELECT id, name, created_at, revoked_at, request_limit FROM clients ORDER BY id DESC").fetchall()
         return render_template("dashboard.html", settings=settings, configured=configured, clients=clients)
 
     @app.post("/providers/<provider>")
@@ -154,11 +171,15 @@ def create_app(test_config=None):
     @admin_required
     def register_client():
         name = request.form.get("name", "").strip()
+        limit = parse_request_limit(request.form.get("request_limit", str(DEFAULT_REQUEST_LIMIT)))
         if not name or len(name) > 100:
             flash("Client name must be 1 to 100 characters.", "error")
             return redirect(url_for("dashboard"))
+        if limit is None:
+            flash("Request limit must be 1 to 10,000 requests per minute.", "error")
+            return redirect(url_for("dashboard"))
         token = "gw_" + secrets.token_urlsafe(32)
-        db().execute("INSERT INTO clients(name, key_hash) VALUES(?, ?)", (name, hashlib.sha256(token.encode()).hexdigest()))
+        db().execute("INSERT INTO clients(name, key_hash, request_limit) VALUES(?, ?, ?)", (name, hashlib.sha256(token.encode()).hexdigest(), limit))
         db().commit()
         response = app.make_response(render_template("issued_key.html", name=name, token=token))
         response.headers["Cache-Control"] = "no-store"
@@ -170,6 +191,18 @@ def create_app(test_config=None):
         db().execute("UPDATE clients SET revoked_at=CURRENT_TIMESTAMP WHERE id=? AND revoked_at IS NULL", (client_id,))
         db().commit()
         flash("Client key revoked.", "success")
+        return redirect(url_for("dashboard"))
+
+    @app.post("/clients/<int:client_id>/limit")
+    @admin_required
+    def update_client_limit(client_id):
+        limit = parse_request_limit(request.form.get("request_limit", ""))
+        if limit is None:
+            flash("Request limit must be 1 to 10,000 requests per minute.", "error")
+        else:
+            result = db().execute("UPDATE clients SET request_limit=? WHERE id=? AND revoked_at IS NULL", (limit, client_id))
+            db().commit()
+            flash("Request limit updated." if result.rowcount else "Active client not found.", "success" if result.rowcount else "error")
         return redirect(url_for("dashboard"))
 
     @app.get("/docs")
@@ -197,6 +230,28 @@ def create_app(test_config=None):
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or not isinstance(body.get("prompt"), str) or not body["prompt"].strip() or len(body["prompt"]) > MAX_PROMPT:
             return error("invalid_request", f"prompt must be a non-empty string of at most {MAX_PROMPT} characters", 400)
+        now = int(time.time())
+        window_start = now - (now % 60)
+        connection = db()
+        connection.execute("BEGIN IMMEDIATE")
+        current = connection.execute("SELECT request_limit FROM clients WHERE id=? AND revoked_at IS NULL", (client["id"],)).fetchone()
+        if not current:
+            connection.rollback()
+            return error("unauthorized", "A valid client API key is required", 401)
+        connection.execute("""
+            INSERT INTO client_usage(client_id, window_start, request_count) VALUES(?, ?, 1)
+            ON CONFLICT(client_id) DO UPDATE SET
+                window_start=excluded.window_start,
+                request_count=CASE WHEN client_usage.window_start=excluded.window_start
+                    THEN client_usage.request_count + 1 ELSE 1 END
+        """, (client["id"], window_start))
+        count = connection.execute("SELECT request_count FROM client_usage WHERE client_id=?", (client["id"],)).fetchone()[0]
+        connection.commit()
+        if count > current["request_limit"]:
+            response = jsonify(error={"code": "rate_limit_exceeded", "message": "Client request limit exceeded"})
+            response.status_code = 429
+            response.headers["Retry-After"] = str(60 - (now % 60))
+            return response
         settings = db().execute("SELECT provider, model FROM settings WHERE id=1").fetchone()
         saved = db().execute("SELECT encrypted_key FROM provider_keys WHERE provider=?", (settings["provider"],)).fetchone()
         if not saved:

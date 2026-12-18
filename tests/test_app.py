@@ -92,6 +92,42 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(response.status_code, 502)
         self.assertNotIn("bad provider response", response.get_data(as_text=True))
 
+    def test_per_client_limit_update_and_reset(self):
+        csrf = self.login()
+        token = self.register(csrf)
+        other_token = self.register(csrf)
+        self.client.post("/clients/1/limit", data={"csrf": csrf, "request_limit": "2"})
+        self.client.post("/clients/2/limit", data={"csrf": csrf, "request_limit": "1"})
+        self.client.post("/providers/openai", data={"csrf": csrf, "api_key": "provider-secret"})
+
+        def generate(token):
+            return self.client.post("/api/v1/generate", json={"prompt": "Hi"}, headers={"Authorization": f"Bearer {token}"})
+
+        with patch("app.time.time", return_value=125), patch("app.call_provider", return_value="Hello") as provider:
+            self.assertEqual(generate(token).status_code, 200)
+            self.assertEqual(generate(token).status_code, 200)
+            limited = generate(token)
+            self.assertEqual(limited.status_code, 429)
+            self.assertEqual(limited.json["error"]["code"], "rate_limit_exceeded")
+            self.assertEqual(limited.headers["Retry-After"], "55")
+            self.assertEqual(generate(other_token).status_code, 200)
+            self.assertEqual(generate(other_token).status_code, 429)
+            self.assertEqual(provider.call_count, 3)
+        with patch("app.time.time", return_value=180), patch("app.call_provider", return_value="Hello"):
+            self.assertEqual(generate(token).status_code, 200)
+        self.client.post("/clients/1/limit", data={"csrf": csrf, "request_limit": "0"})
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT request_limit FROM clients WHERE id=1").fetchone()[0], 2)
+
+    def test_existing_client_database_migrates(self):
+        old_db = os.path.join(self.temp.name, "old.sqlite3")
+        with sqlite3.connect(old_db) as db:
+            db.execute("CREATE TABLE clients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, revoked_at TEXT)")
+            db.execute("INSERT INTO clients(name, key_hash) VALUES('Old client', 'hash')")
+        create_app({"TESTING": True, "SECRET_KEY": "test-session-secret", "ENCRYPTION_KEY": Fernet.generate_key().decode(), "DATABASE": old_db})
+        with sqlite3.connect(old_db) as db:
+            self.assertEqual(db.execute("SELECT request_limit FROM clients").fetchone()[0], 60)
+
     @patch("app.requests.post")
     def test_provider_adapters(self, post):
         post.return_value = Mock()

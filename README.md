@@ -48,7 +48,9 @@ The request body is `{"prompt":"..."}`. The prompt must contain non-whitespace t
 {"output":"Hello!","provider":"openai","model":"gpt-4o-mini"}
 ```
 
-Errors return `{"error":{"code":"...","message":"..."}}`: `400 invalid_request`, `401 unauthorized`, `413 payload_too_large`, `502 provider_error`, `503 provider_unavailable`, or `504 provider_timeout`. The selected provider and model are controlled by the administrator. Requests are non-streaming.
+Errors return `{"error":{"code":"...","message":"..."}}`: `400 invalid_request`, `401 unauthorized`, `413 payload_too_large`, `429 rate_limit_exceeded`, `502 provider_error`, `503 provider_unavailable`, or `504 provider_timeout`. The selected provider and model are controlled by the administrator. Requests are non-streaming.
+
+The administrator can set each client's limit when registering it and change it later in the dashboard. The default is 60 requests per minute; allowed values are 1–10,000. Limits reset at UTC minute boundaries. Valid prompt requests count even if the provider fails. A `429 rate_limit_exceeded` response includes a `Retry-After` header containing seconds until the next window.
 
 Python client example:
 
