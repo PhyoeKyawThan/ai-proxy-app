@@ -14,8 +14,9 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 DEFAULT_MODELS = {"openai": "gpt-4o-mini", "gemini": "gemini-3.5-flash-lite"}
 MAX_PROMPT = 16000
-DEFAULT_REQUEST_LIMIT = 60
+DEFAULT_REQUEST_LIMIT = 20
 MAX_REQUEST_LIMIT = 10000
+SECONDS_PER_DAY = 86400
 
 
 def parse_request_limit(value):
@@ -69,7 +70,7 @@ def create_app(test_config=None):
             CREATE TABLE IF NOT EXISTS clients (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
                 key_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                revoked_at TEXT, request_limit INTEGER NOT NULL DEFAULT 60
+                revoked_at TEXT, request_limit INTEGER NOT NULL DEFAULT 20
             );
             CREATE TABLE IF NOT EXISTS client_usage (
                 client_id INTEGER PRIMARY KEY REFERENCES clients(id) ON DELETE CASCADE,
@@ -78,7 +79,10 @@ def create_app(test_config=None):
             INSERT OR IGNORE INTO settings(id, provider, model) VALUES (1, 'openai', 'gpt-4o-mini');
         """)
         if "request_limit" not in {row["name"] for row in db().execute("PRAGMA table_info(clients)")}:
-            db().execute("ALTER TABLE clients ADD COLUMN request_limit INTEGER NOT NULL DEFAULT 60")
+            db().execute("ALTER TABLE clients ADD COLUMN request_limit INTEGER NOT NULL DEFAULT 20")
+        if db().execute("PRAGMA user_version").fetchone()[0] < 2:
+            db().execute("DELETE FROM client_usage")
+            db().execute("PRAGMA user_version=2")
         db().commit()
 
     @app.cli.command("set-admin-password")
@@ -177,7 +181,7 @@ def create_app(test_config=None):
             flash("Client name must be 1 to 100 characters.", "error")
             return redirect(url_for("dashboard"))
         if limit is None:
-            flash("Request limit must be 1 to 10,000 requests per minute.", "error")
+            flash("Daily limit must be 1 to 10,000 requests.", "error")
             return redirect(url_for("dashboard"))
         token = "gw_" + secrets.token_urlsafe(32)
         db().execute("INSERT INTO clients(name, key_hash, request_limit) VALUES(?, ?, ?)", (name, hashlib.sha256(token.encode()).hexdigest(), limit))
@@ -199,7 +203,7 @@ def create_app(test_config=None):
     def update_client_limit(client_id):
         limit = parse_request_limit(request.form.get("request_limit", ""))
         if limit is None:
-            flash("Request limit must be 1 to 10,000 requests per minute.", "error")
+            flash("Daily limit must be 1 to 10,000 requests.", "error")
         else:
             result = db().execute("UPDATE clients SET request_limit=? WHERE id=? AND revoked_at IS NULL", (limit, client_id))
             db().commit()
@@ -232,7 +236,7 @@ def create_app(test_config=None):
         if not isinstance(body, dict) or not isinstance(body.get("prompt"), str) or not body["prompt"].strip() or len(body["prompt"]) > MAX_PROMPT:
             return error("invalid_request", f"prompt must be a non-empty string of at most {MAX_PROMPT} characters", 400)
         now = int(time.time())
-        window_start = now - (now % 60)
+        window_start = now - (now % SECONDS_PER_DAY)
         connection = db()
         connection.execute("BEGIN IMMEDIATE")
         current = connection.execute("SELECT request_limit FROM clients WHERE id=? AND revoked_at IS NULL", (client["id"],)).fetchone()
@@ -251,7 +255,7 @@ def create_app(test_config=None):
         if count > current["request_limit"]:
             response = jsonify(error={"code": "rate_limit_exceeded", "message": "Client request limit exceeded"})
             response.status_code = 429
-            response.headers["Retry-After"] = str(60 - (now % 60))
+            response.headers["Retry-After"] = str(SECONDS_PER_DAY - (now % SECONDS_PER_DAY))
             return response
         settings = db().execute("SELECT provider, model FROM settings WHERE id=1").fetchone()
         saved = db().execute("SELECT encrypted_key FROM provider_keys WHERE provider=?", (settings["provider"],)).fetchone()

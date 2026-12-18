@@ -50,7 +50,7 @@ The request body is `{"prompt":"..."}`. The prompt must contain non-whitespace t
 
 Errors return `{"error":{"code":"...","message":"..."}}`: `400 invalid_request`, `401 unauthorized`, `413 payload_too_large`, `429 rate_limit_exceeded`, `502 provider_error`, `503 provider_unavailable`, or `504 provider_timeout`. The selected provider and model are controlled by the administrator. Requests are non-streaming.
 
-The administrator can set each client's limit when registering it and change it later in the dashboard. The default is 60 requests per minute; allowed values are 1–10,000. Limits reset at UTC minute boundaries. Valid prompt requests count even if the provider fails. A `429 rate_limit_exceeded` response includes a `Retry-After` header containing seconds until the next window.
+The administrator can set each client's limit when registering it and change it later in the dashboard. The default for new clients is 20 requests per day; allowed values are 1–10,000. Limits reset at midnight UTC. Existing clients keep their saved numeric limit, now interpreted per day; adjust them in the dashboard after deploying. Valid prompt requests count even if the provider fails. A `429 rate_limit_exceeded` response includes a `Retry-After` header containing seconds until the next UTC day.
 
 Python client example:
 
