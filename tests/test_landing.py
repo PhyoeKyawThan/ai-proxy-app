@@ -1,5 +1,3 @@
-import sqlite3
-
 from test_app import GatewayCase
 
 
@@ -55,7 +53,7 @@ class LandingTests(GatewayCase):
         page = public.get("/").get_data(as_text=True)
         self.assertNotIn("3 paid credits", page)
         self.assertNotIn("Launch bundle", page)
-        with sqlite3.connect(self.path) as con:
+        with self.database(self.path) as con:
             self.assertEqual(con.execute("SELECT COUNT(*) FROM request_logs").fetchone()[0], 0)
 
     def test_signed_in_users_keep_dashboard_redirects(self):

@@ -4,6 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from unittest.mock import Mock, patch
 
 import requests
@@ -15,6 +16,14 @@ from providers import PRESETS
 
 
 class GatewayCase(unittest.TestCase):
+    @staticmethod
+    @contextmanager
+    def database(path):
+        # The sqlite context manager commits/rolls back but leaves the file open.
+        # Close it before TemporaryDirectory removes the database on shared filesystems.
+        with closing(sqlite3.connect(path)) as connection, connection:
+            yield connection
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = os.path.join(self.temp.name, "test.sqlite3")
@@ -28,7 +37,7 @@ class GatewayCase(unittest.TestCase):
             }
         )
         self.client = self.app.test_client()
-        with sqlite3.connect(self.path) as db:
+        with self.database(self.path) as db:
             from werkzeug.security import generate_password_hash
 
             db.execute(
@@ -216,7 +225,7 @@ class GatewayTests(GatewayCase):
     def test_register_revoke_and_authentication(self):
         csrf = self.login()
         token = self.register(csrf)
-        with sqlite3.connect(self.path) as db:
+        with self.database(self.path) as db:
             stored = db.execute("SELECT key_hash FROM clients").fetchone()[0]
             self.assertNotEqual(stored, token)
         self.assertEqual(self.client.post("/api/v1/generate", json={"prompt": "Hi"}).status_code, 401)
@@ -240,7 +249,7 @@ class GatewayTests(GatewayCase):
         csrf = self.login()
         token = self.register(csrf)
         self.configure(csrf, secret="provider-secret")
-        with sqlite3.connect(self.path) as db:
+        with self.database(self.path) as db:
             encrypted = db.execute(
                 "SELECT encrypted_key FROM provider_credentials WHERE provider_id=1"
             ).fetchone()[0]
@@ -300,12 +309,12 @@ class GatewayTests(GatewayCase):
         with patch("app.time.time", return_value=86400), patch("app.call_provider", return_value="Hello"):
             self.assertEqual(generate(token).status_code, 200)
         self.client.post("/clients/1/limit", data={"csrf": csrf, "request_limit": "0"})
-        with sqlite3.connect(self.path) as db:
+        with self.database(self.path) as db:
             self.assertEqual(db.execute("SELECT request_limit FROM clients WHERE id=1").fetchone()[0], 2)
 
     def test_existing_client_database_migrates(self):
         old_db = os.path.join(self.temp.name, "old.sqlite3")
-        with sqlite3.connect(old_db) as db:
+        with self.database(old_db) as db:
             db.execute(
                 "CREATE TABLE clients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, revoked_at TEXT)"
             )
@@ -322,14 +331,14 @@ class GatewayTests(GatewayCase):
                 "DATABASE": old_db,
             }
         )
-        with sqlite3.connect(old_db) as db:
+        with self.database(old_db) as db:
             self.assertEqual(db.execute("SELECT request_limit FROM clients").fetchone()[0], 20)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM client_usage").fetchone()[0], 0)
 
     def test_new_client_default_is_twenty_per_day(self):
         csrf = self.login()
         self.register(csrf)
-        with sqlite3.connect(self.path) as db:
+        with self.database(self.path) as db:
             self.assertEqual(db.execute("SELECT request_limit FROM clients").fetchone()[0], 20)
 
     @patch("providers.post_json")

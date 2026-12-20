@@ -41,14 +41,14 @@ class PlatformTests(GatewayCase):
         return self.client.get("/api/v1/usage", headers=self.auth).json
 
     def sql(self, query, *args):
-        with sqlite3.connect(self.path) as con:
+        with self.database(self.path) as con:
             return con.execute(query, args).fetchall()
 
     def test_backup_is_private_readable_and_preserves_prior_state(self):
         destination = backup(self.path, self.temp.name)
         self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
         self.credit(3)
-        with sqlite3.connect(destination) as con:
+        with self.database(destination) as con:
             self.assertEqual(con.execute("SELECT balance FROM credit_accounts").fetchone()[0], 0)
             self.assertEqual(con.execute("PRAGMA integrity_check").fetchone()[0], "ok")
         with self.assertRaises(FileNotFoundError):
@@ -335,7 +335,7 @@ class PlatformTests(GatewayCase):
         path = os.path.join(self.temp.name, "migration.sqlite3")
         cipher = Fernet(self.app.config["ENCRYPTION_KEY"].encode())
         encrypted = cipher.encrypt(b"old-key")
-        with sqlite3.connect(path) as con:
+        with self.database(path) as con:
             con.executescript("""PRAGMA user_version=2;
                 CREATE TABLE provider_keys(provider TEXT PRIMARY KEY,encrypted_key BLOB);
                 CREATE TABLE settings(id INTEGER PRIMARY KEY,provider TEXT,model TEXT);
@@ -359,7 +359,7 @@ class PlatformTests(GatewayCase):
             self.assertEqual(provider.call_args.args[1], "old-key")
             self.assertEqual(r.json["model"], "models/gemini-old")
             self.assertEqual(r.json["billing"]["free_remaining"], 31)
-        with sqlite3.connect(path) as con:
+        with self.database(path) as con:
             self.assertEqual(
                 con.execute("SELECT encrypted_key FROM provider_credentials").fetchone()[0], encrypted
             )
