@@ -4,6 +4,7 @@ A Flask and SQLite text API with administrator-issued customer keys, configurabl
 
 | Page | Purpose |
 | --- | --- |
+| `/` | Public homepage with published models, pricing, API example and access instructions |
 | `/login` and `/dashboard` | Admin console, revenue and provider status |
 | `/portal` and `/portal/playground` | Customer sign-in, balances and model selection |
 | `/portal/models` and `/portal/history` | Published catalog, latest 100 calls and latest 100 credit events |
@@ -35,6 +36,14 @@ flask --app app:create_app run
 ```
 
 Use `COOKIE_SECURE=0` only for local HTTP. Production requires HTTPS with secure cookies. The password command also resets the single administrator password. The first application startup creates or migrates the database.
+
+## Public homepage
+
+Visitors to `/` can browse published models and prices without a key. Customers and administrators with active sessions go straight to their dashboards. The developer API still requires bearer authentication. When no live models or packages exist, the page explains availability without displaying draft offers.
+
+Set the optional `GATEWAY_CONTACT_EMAIL` environment variable to a **public** support address before importing `wsgi` to show an email link under **Get started**. With no address set, the page directs visitors to their administrator. All keys remain admin-issued. For the JSON WSGI example below, add the address to the private configuration file and assign `os.environ["GATEWAY_CONTACT_EMAIL"] = values.get("GATEWAY_CONTACT_EMAIL", "")` before importing the app.
+
+The homepage serves its resources locally. [Manrope](https://github.com/googlefonts/manrope) is included under the [SIL Open Font License](static/manrope-LICENSE.txt). OpenAI, Gemini and Claude icons are from [Lobe Icons](https://github.com/lobehub/lobe-icons) under the [MIT license](static/lobe-icons-LICENSE.txt).
 
 ## Configure the gateway
 

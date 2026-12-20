@@ -35,6 +35,7 @@ def create_app(test_config=None):
     app = Flask(__name__, instance_relative_config=True)
     app.config.update(
         SECRET_KEY=os.environ.get("FLASK_SECRET_KEY"),
+        CONTACT_EMAIL=os.environ.get("GATEWAY_CONTACT_EMAIL", "").strip(),
         ENCRYPTION_KEY=os.environ.get("ENCRYPTION_KEY"),
         DATABASE=os.environ.get("DATABASE_PATH", str(Path(app.instance_path) / "gateway.sqlite3")),
         SESSION_COOKIE_HTTPONLY=True,
@@ -114,7 +115,17 @@ def create_app(test_config=None):
 
     @app.route("/")
     def index():
-        return redirect(url_for("dashboard" if session.get("admin") else "portal"))
+        if session.get("admin"):
+            return redirect(url_for("dashboard"))
+        if signed_in_client():
+            return redirect(url_for("portal"))
+        return render_template(
+            "landing.html",
+            catalog=models(),
+            packages=plans(),
+            contact_email=app.config["CONTACT_EMAIL"],
+            wallets=[r["wallet"] for r in db().execute("SELECT wallet FROM payment_methods WHERE enabled=1")],
+        )
 
     @app.route("/login", methods=["GET", "POST"])
     def login():

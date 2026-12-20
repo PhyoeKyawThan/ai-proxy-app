@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Connect your application to multiple text generation models with one AI Gateway key. Explore available models, pricing in MMK, and API examples.">
+  <title>AI Gateway · One API for multiple AI models</title>
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="{{ url_for('static',filename='manrope-latin.woff2') }}">
+  <link rel="stylesheet" href="{{ url_for('static',filename='landing.css') }}">
+  <script defer src="{{ url_for('static',filename='landing.js') }}"></script>
+</head>
+{% macro icon(name) -%}
+<svg class="icon" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true">
+  {% if name=='book' %}<path d="M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1Zm0 0v14"/>
+  {% elif name=='code' %}<path d="m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16"/>
+  {% elif name=='copy' %}<rect width="13" height="13" x="8" y="8" rx="2.5"/><path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/>
+  {% elif name=='menu' %}<path d="M3 6h18M3 12h18M3 18h18"/>
+  {% elif name=='diagonal' %}<path d="M6 18 18 6M6 6h12v12"/>
+  {% elif name=='model' %}<path d="m12 2 10 5.5v9L12 22 2 16.5v-9L12 2Zm0 20v-9l10-5.5M2 7.5 12 13"/>
+  {% else %}<path d="M4 12h16m-7-7 7 7-7 7"/>{% endif %}
+</svg>
+{%- endmacro %}
+{% macro brand() -%}
+<a class="brand" href="{{ url_for('index') }}" aria-label="AI Gateway home">
+  <svg viewBox="0 0 36 36" width="36" height="36" fill="none" aria-hidden="true">
+    <rect width="36" height="36" rx="11" fill="#5945eb"/>
+    <path d="M7 24 15 10h6l-8 14Z" fill="white"/><path d="M17 24 23 14l6 10Z" fill="#ccc4ff"/>
+  </svg>AI Gateway
+</a>
+{%- endmacro %}
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="wrap bar">
+    {{ brand() }}
+    <nav id="navigation" aria-label="Main navigation">
+      <a href="#models">Models</a><a href="#pricing">Pricing</a><a href="#developers">Developers</a><a href="#faq">FAQ</a>
+    </nav>
+    <div class="actions">
+      <a class="signin" href="{{ url_for('portal') }}">Sign in {{ icon('diagonal') }}</a>
+      <button id="toggle" aria-controls="navigation" aria-expanded="false" aria-label="Toggle navigation">{{ icon('menu') }}</button>
+    </div>
+  </div>
+</header>
+<main id="main">
+  <div class="hero">
+    <div class="wrap hero-grid">
+      <div class="pitch">
+        <div class="tag">{{ icon('code') }} Developer API</div>
+        <h1>Many models.<br><span>One simple API.</span></h1>
+        <p>Connect your app to multiple AI providers with one key. Switch models, test prompts, and track every credit from one dashboard.</p>
+        <div class="buttons">
+          <a class="button primary" href="#access">Get started {{ icon('arrow') }}</a>
+          <a class="button secondary" href="{{ url_for('api_docs') }}">{{ icon('book') }} View API docs</a>
+        </div>
+      </div>
+      {% include 'gateway_art.html' %}
+    </div>
+  </div>
+  <div class="integrations">
+    <div class="wrap">
+      <span class="overline">Supported providers</span>
+      <div class="marks">
+        <span><img src="{{ url_for('static',filename='openai.svg') }}" alt="">OpenAI</span>
+        <span class="gemini"><img src="{{ url_for('static',filename='gemini-color.svg') }}" alt="">Gemini</span>
+        <span class="claude"><img src="{{ url_for('static',filename='claude-color.svg') }}" alt="">Claude</span>
+        <span class="custom">{{ icon('code') }} Custom APIs</span>
+      </div>
+    </div>
+  </div>
+  <section class="wrap block" id="models">
+    <div class="section-top">
+      <div>
+        <div class="overline">Model catalog</div>
+        <h2>{{ 'Available models' if catalog else 'How model access works' }}</h2>
+      </div>
+      {% if catalog|length > 1 %}
+      <div class="filters" role="group" aria-label="Model category" hidden>
+        <button data-category="all" aria-pressed="true">All models</button>
+        {% for cat in ['standard','premium'] if catalog|selectattr('category','eq',cat)|list %}
+        <button data-category="{{ cat }}" aria-pressed="false">{{ cat|title }}</button>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    {% if catalog %}
+    <div class="model-grid">
+      {% for model in catalog %}
+      <article class="model" data-kind="{{ model.category }}">
+        <div class="model-top">
+          {% set image = {'openai':'openai','gemini':'gemini-color','claude':'claude-color','anthropic':'claude-color'}.get(model.provider|lower) %}
+          <div class="provider">
+          {% if model.logo_url or image %}<img src="{{ model.logo_url or url_for('static',filename=image ~ '.svg') }}" alt="" loading="lazy">
+          {% else %}{{ icon('model') }}{% endif %}
+          {{ model.provider }}</div>
+          <span class="type {{ model.category }}">{{ model.category|title }}</span>
+        </div>
+        <h3>{{ model.name }}</h3>
+        <div class="identifier"><code id="id-{{ loop.index }}">{{ model.id }}</code>
+          <button data-clipboard="id-{{ loop.index }}" aria-label="Copy {{ model.id }} model ID">{{ icon('copy') }}</button>
+        </div>
+        {% if model.description %}<p>{{ model.description }}</p>{% endif %}
+        <div class="model-info">
+          <p>{{ '{:,}'.format(model.max_input_chars) }} input characters · {{ '{:,}'.format(model.max_output_tokens) }} output tokens</p>
+          <strong>{{ '1 free request or 1 credit' if model.supports_free_requests else model.credit_cost|string ~ ' paid credit' ~ ('s' if model.credit_cost!=1) ~ ' per request' }}</strong>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    <p class="caption">Each prompt goes to the provider shown. {% if catalog|selectattr('default')|list %}Omit the model ID to use <code>{{ (catalog|selectattr('default')|first).id }}</code> by default.{% endif %}</p>
+    {% else %}
+    <p class="lead">No models are live yet. When models are published, you’ll find their provider, limits, and cost here.</p>
+    <div class="explainer">
+      <article><h3>Standard models</h3><p>Use your daily free requests first. Each additional successful request costs one credit.</p></article>
+      <article><h3>Premium models</h3><p>Use purchased credits for every request. You’ll see the exact cost before running a prompt in the playground.</p></article>
+    </div>
+    {% endif %}
+  </section>
+  <div class="tinted">
+    <section class="wrap block" id="pricing">
+      <div class="section-top">
+        <div><div class="overline">Pricing</div><h2>Credits that never expire</h2></div>
+        <a class="link" href="{{ url_for('pricing') }}">See pricing details {{ icon('arrow') }}</a>
+      </div>
+      <p class="lead">Standard models use your daily allowance first. Premium models always use paid credits. {% if wallets %}Top up with {{ wallets|join(' or ') }} after signing in.{% endif %}</p>
+      {% if packages %}
+      <div class="packages">
+        {% for package in packages %}
+        <article>
+          <h3>{{ package.name }}</h3><strong>{{ '{:,}'.format(package.price) }} <small>MMK</small></strong>
+          <p>{{ '{:,}'.format(package.credits) }} credits · One-time purchase</p>
+          <a class="link" href="{{ url_for('pricing') }}">View package {{ icon('arrow') }}</a>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}<p class="caption">Credit packages aren’t available for purchase yet.</p>{% endif %}
+    </section>
+  </div>
+  <section class="wrap block developer" id="developers">
+    <div>
+      <div class="overline">For developers</div>
+      <h2>Send a prompt.<br>Get JSON back.</h2>
+      <p class="lead">Set <code>GATEWAY_KEY</code> on your server. Use the public model ID to switch providers without changing your integration.</p>
+      <a class="link" href="{{ url_for('api_docs') }}">Read the API documentation {{ icon('arrow') }}</a>
+    </div>
+    <div class="terminal">
+      <div class="toolbar"><span>cURL</span>
+        <button data-clipboard="request-code">{{ icon('copy') }} Copy</button>
+      </div>
+      <pre id="request-code"><span>curl</span> "{{ url_for('generate',_external=true) }}" \
+  -H <i>"Authorization: Bearer $GATEWAY_KEY"</i> \
+  -H <i>"Content-Type: application/json"</i> \
+  -d <i>'{"prompt":"Write a short greeting"{% if catalog %},"model":"{{ catalog[0].id }}"{% endif %}}'</i></pre>
+    </div>
+  </section>
+  <section id="access" class="wrap">
+    <div>
+      <h2>Get your API key</h2>
+      <p>Send your application name and expected daily usage to the gateway administrator. They’ll issue a private key for both the API and playground.</p>
+      {% if contact_email %}<a class="email" href="mailto:{{ contact_email|urlencode|replace('%40','@') }}?subject=AI%20Gateway%20access%20request">{{ contact_email }}</a>{% endif %}
+    </div>
+    <a class="button secondary" href="{{ url_for('portal') }}">Sign in with a key {{ icon('arrow') }}</a>
+  </section>
+  <section id="faq" class="wrap block">
+    <div><div class="overline">FAQ</div><h2>Common questions</h2></div>
+    <div class="questions">
+      <details><summary>When do free requests reset?</summary><p>Your administrator sets your daily allowance. It resets at midnight UTC, or 6:30 AM in Myanmar. The playground and API use the same allowance.</p></details>
+      <details><summary>What happens if a request fails?</summary><p>Failed or timed-out paid requests return the reserved credits. A free request counts once it is sent to the provider, even if the provider fails.</p></details>
+      <details><summary>How are payments verified?</summary><p>Choose a package and an available wallet. Transfer the exact amount and submit your transaction ID. An administrator checks the transfer before adding credits. Follow the order in Payment History.</p></details>
+      <details><summary>Are prompts or responses stored?</summary><p>The gateway records usage and billing details without saving prompt or response text. Your selected provider processes the prompt under its own data policies.</p></details>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap">
+  {{ brand() }}
+  <div><a href="{{ url_for('api_docs') }}">API docs</a><a href="{{ url_for('portal') }}">Customer sign-in</a><a href="{{ url_for('login') }}">Admin login</a></div>
+</div></footer>
+<div id="notice" role="status" aria-live="polite"></div>
+</body></html>

@@ -1,0 +1,91 @@
+{# The same four paths draw the glowing traces and their moving highlights. #}
+<svg class="gateway-art" viewBox="0 0 700 545" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+  <defs>
+    <radialGradient id="fade"><stop offset="0" stop-color="white"/><stop offset=".58" stop-color="white" stop-opacity=".95"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="mesh-fade"><ellipse cx="350" cy="285" rx="420" ry="274" fill="url(#fade)"/></mask>
+    <pattern id="mesh" width="88" height="50" patternUnits="userSpaceOnUse">
+      <path d="M0 0 88 50M0 50 88 0" fill="none" stroke="#ddd9fa" stroke-width="1"/>
+      <circle cx="44" cy="25" r="1.6" fill="#c2b9fa"/>
+    </pattern>
+    <linearGradient id="tile-top" x2=".52" y2="1">
+      <stop stop-color="#fff"/><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#edeafa"/>
+    </linearGradient>
+    <linearGradient id="tile-edge">
+      <stop stop-color="#d1cff6"/><stop offset=".07" stop-color="#eeedff"/><stop offset=".45" stop-color="#dfdcff"/>
+      <stop offset=".5" stop-color="#c2bdf5"/><stop offset=".55" stop-color="#b2a9ed"/><stop offset=".93" stop-color="#d9d4f8"/><stop offset="1" stop-color="#c3bdf7"/>
+    </linearGradient>
+    <linearGradient id="chip-edge">
+      <stop stop-color="#4a2ddd"/><stop offset=".045" stop-color="#7d64ff"/><stop offset=".42" stop-color="#5839ec"/>
+      <stop offset=".5" stop-color="#5134e7"/><stop offset=".56" stop-color="#3519c0"/><stop offset=".91" stop-color="#4b26dd"/><stop offset="1" stop-color="#6443f4"/>
+    </linearGradient>
+    <linearGradient id="chip" x1=".05" y1=".2" x2=".82" y2=".98">
+      <stop stop-color="#a493ff"/><stop offset=".34" stop-color="#7b60ff"/><stop offset=".7" stop-color="#5b3eee"/><stop offset="1" stop-color="#4728db"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2=".9" y2=".9">
+      <stop stop-color="#fcfcff"/><stop offset=".55" stop-color="#d3ceff"/><stop offset=".8" stop-color="#e3e1ff"/><stop offset="1" stop-color="#bcb3fc"/>
+    </linearGradient>
+    <filter id="soft" x="-70%" y="-90%" width="240%" height="320%"><feGaussianBlur stdDeviation="16"/></filter>
+    <filter id="glow" x="-40%" y="-60%" width="180%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>
+    <path id="surface" d="M-133 -13 -23 -77Q0 -90 23 -77L133 -13Q156 0 133 13L23 77Q0 90 -23 77L-133 13Q-156 0 -133 -13Z"/>
+    <path id="edge" d="M-144.5 0H144.5V23Q144.5 30 133 36L23 100Q0 113 -23 100L-133 36Q-144.5 30 -144.5 23Z"/>
+    <g id="plate">
+      <use href="#edge" fill="url(#tile-edge)" stroke="#aaa1fc"/>
+      <use href="#surface" y="22" fill="none" stroke="#fff" stroke-width="1.4"/>
+      <use href="#surface" fill="url(#glass)" stroke="white" stroke-width="2"/>
+      <use href="#surface" transform="scale(.93)" fill="none" stroke="#b4acfa"/>
+    </g>
+    <g id="satellite">
+      <use href="#surface" y="51" fill="#6b56c4" opacity=".27" filter="url(#soft)"/>
+      <use href="#edge" fill="url(#tile-edge)" stroke="#c4bef5" stroke-width="1.4"/>
+      <use href="#surface" fill="url(#tile-top)" stroke="#fff" stroke-width="3"/>
+      <use href="#surface" transform="scale(.97)" fill="none" stroke="#eeecff" stroke-width="1.5"/>
+    </g>
+    <path id="traces" d="M143 150V178Q143 189 156 196L262 258M553 137V171Q553 182 540 190L438 251M94 368V339Q94 325 106 318L151 292Q170 282 190 293L263 334M606 367V335Q606 325 594 318L549 292Q530 282 510 293L437 334"/>
+    <g id="port"><circle r="9" fill="#8263ff" opacity=".22"/><circle r="4.2" fill="#6744fb" stroke="white" stroke-width="2"/></g>
+    <g id="star"><path d="M0 -11Q1 -1 10 0 -1 1 0 11Q-1 1 -10 0 -1 -1 0 -11Z" fill="#927cf8"/></g>
+  </defs>
+  <g mask="url(#mesh-fade)">
+    <path fill="url(#mesh)" d="M0 0H700V545H0Z"/>
+    <path d="M-20 210 350 422 720 210M30 319 350 501 670 319M30 178 350 -4 670 178" fill="none" stroke="#d2cafd" stroke-width="1.5"/>
+    <path d="M160 376 350 484 540 376M114 171 350 36 586 171" fill="none" stroke="#b4a9fa" stroke-width="1.6" stroke-dasharray="3 6"/>
+  </g>
+  <g fill="none" stroke-linecap="round">
+    <use href="#traces" stroke="white" stroke-width="9"/>
+    <use href="#traces" stroke="#bfb4ff" stroke-width="6" filter="url(#glow)"/>
+    <use href="#traces" stroke="#a190ff" stroke-width="2.5"/>
+    <use class="signal" href="#traces" stroke="#6341fc" stroke-width="3" stroke-dasharray="18 155"/>
+  </g>
+  <use href="#port" x="195" y="219"/><use href="#port" x="509" y="208"/>
+  <use href="#port" x="133" y="302"/><use href="#port" x="567" y="302"/>
+  <g transform="translate(350 232)">
+    <use href="#surface" y="146" fill="#5636d9" opacity=".23" filter="url(#soft)"/>
+    <use href="#plate" transform="translate(0 98) scale(1.07)"/>
+    <use href="#surface" y="73" fill="#7655ff" opacity=".58" filter="url(#soft)"/>
+    <use href="#plate" transform="translate(0 51) scale(1.035)"/>
+    <use href="#surface" y="38" fill="#5432f0" opacity=".68" filter="url(#soft)"/>
+    <use href="#surface" y="25" fill="white" stroke="#ddd9ff" stroke-width="4" filter="url(#glow)"/>
+    <use href="#edge" fill="url(#chip-edge)" stroke="#6143e2"/>
+    <use href="#surface" fill="url(#chip)" stroke="#998aff" stroke-width="2"/>
+    <use href="#surface" transform="scale(.961)" fill="none" stroke="#d4caff" opacity=".56"/>
+    <g transform="translate(0 -3) scale(1 .76) skewX(-12)">
+      <path d="M-53 32 -15 -34H14L-24 32Z" fill="white"/>
+      <path d="M-7 32 20 -15 47 32Z" fill="#d8d1ff"/>
+    </g>
+    <g fill="#fafaff"><circle cx="-89" cy="104" r="2.5"/><circle cx="-79" cy="110" r="2.5"/><circle cx="-69" cy="116" r="2.5"/></g>
+  </g>
+  {% for x,y,src in [(143,121,'openai'),(553,108,'gemini-color'),(94,355,'claude-color'),(606,355,'code')] %}
+  <g transform="translate({{ x }} {{ y }})">
+    <use href="#satellite" transform="scale(.56)"/>
+    {% if src=='code' %}
+    <g transform="scale(1 .85)" stroke="#654cf3" fill="none" stroke-width="5.4" stroke-linejoin="round" stroke-linecap="round">
+      <path d="m-16 -12 -14 12 14 12M16 -12 30 0 16 12M6 -23 -6 23"/>
+    </g>
+    {% else %}
+    <image href="{{ url_for('static',filename=src ~ '.svg') }}" x="-31" y="-31" width="62" height="62" transform="scale(1 .83)"/>
+    {% endif %}
+  </g>
+  {% endfor %}
+  <use href="#star" x="265" y="95"/><use href="#star" x="647" y="241"/>
+  <use href="#star" transform="translate(193 416) scale(.72)"/>
+  <use href="#star" transform="translate(493 425) scale(.65)"/>
+</svg>

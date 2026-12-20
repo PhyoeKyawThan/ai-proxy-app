@@ -44,7 +44,7 @@
   {% for endpoint,text in [('portal','Dashboard'),('play','AI Playground'),('catalog','Available Models'),('pricing','Buy Credits'),('history','Usage History'),('billing','Payment History'),('api_docs','API Documentation')] %}
     <a href="{{ url_for(endpoint) }}" {% if request.endpoint==endpoint or (request.endpoint=='playground' and endpoint=='play') or (request.endpoint=='order' and endpoint=='billing') %}aria-current="page"{% endif %}>{{ text }}</a>
   {% endfor %}
-  {% else %}<a href="/portal">Customer access</a><a href="/pricing">Pricing</a><a href="/docs">API documentation</a>{% endif %}
+  {% else %}<a href="{{ url_for('index') }}">Home</a><a href="/portal">Customer access</a><a href="/pricing">Pricing</a><a href="/docs">API documentation</a>{% endif %}
 </nav></header>
 <main class="wrap">{% for category,message in get_flashed_messages(with_categories=true) %}<p class="{{ category }}" role="status">{{ message }}</p>{% endfor %}{% block content %}{% endblock %}</main>
 </body>

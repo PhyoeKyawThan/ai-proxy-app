@@ -23,7 +23,7 @@
     <label for="client-key">Gateway API key</label>
     <input type="password" id="client-key" name="client_key" required maxlength="256" autocomplete="off" placeholder="gw_…">
     <button class="primary">Open dashboard {{ icon('arrow') }}</button>
-    <p class="note">Need a key? Ask the gateway administrator to register your application.</p>
+    <p class="note">Need a key? <a href="{{ url_for('index', _anchor='access') }}">See how to request access</a>.</p>
   </form>
 </section>
 {% endblock %}
