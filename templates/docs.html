@@ -2,60 +2,96 @@
 {% block title %}API documentation{% endblock %}
 {% block content %}
 <article class="docs">
-  <h1>API documentation</h1>
-  <p>Send a prompt from your server and receive a single JSON response. The administrator sets the provider, model and daily allowance.</p>
-  <section class="card">
-    <h2>Get access</h2>
-    <p>Ask your administrator to register your application and send you its gateway key privately. Use it to <a href="{{ url_for('portal') }}">open the customer dashboard</a> or authenticate API calls.</p>
-    <p>Store the key in a server environment variable named <code>GATEWAY_KEY</code>. Keep it out of frontend code, URLs and source control. If it is lost or exposed, ask the administrator to replace it.</p>
-    <p>Send <code>Authorization: Bearer YOUR_CLIENT_KEY</code> with each request. Browser sign-in only grants access to the dashboard and playground.</p>
-  </section>
-  <section class="card">
-    <div class="row"><h2>Generate text</h2>{{ copy('example', 'Copy cURL') }}</div>
-    <p><code>POST /api/v1/generate</code> accepts a JSON object with one non-empty <code>prompt</code> of up to 16,000 characters. Use UTF-8 and keep the whole body within 64 KiB.</p>
-    {% include 'curl.html' %}
-    <h3>Example response</h3>
-    <pre class="snippet">{"output":"Hello!","provider":"openai","model":"gpt-4o-mini"}</pre>
-    <div class="row"><h3>Python with requests</h3>{{ copy('python') }}</div>
-    <pre id="python" class="snippet">import os
+<h1>API documentation</h1>
+<p>Send one text prompt over HTTPS and receive a single JSON response. All four endpoints use the same gateway key.</p>
+<section class="card">
+<h2>Register your application</h2>
+<p>Ask the administrator to open Customers, enter your application name and daily limit, then create a client key. They will see the key once and should share it privately. Use that key for the <a href="/portal">customer dashboard</a> and your server.</p>
+<p>Store it in the server environment as <code>GATEWAY_KEY</code>. Send <code>Authorization: Bearer YOUR_CLIENT_KEY</code> on every API request. Keep keys out of browser scripts, URLs, logs and version control. Ask for a replacement if a key is exposed. Replacement preserves balances and invalidates previous sessions.</p>
+</section>
+<section class="card">
+<div class="row"><h2>Choose a model</h2>{{ copy('models-call','Copy cURL') }}</div>
+<p><code>GET /api/v1/models</code> lists published model IDs, providers, categories, descriptions, limits and prices. The provider shown processes your prompt. Model names here are examples.</p>
+<pre id="models-call" class="snippet">curl "{{ url_for('list_models',_external=true) }}" \
+  -H "Authorization: Bearer $GATEWAY_KEY"</pre>
+<pre class="snippet">{"models":[{"id":"gateway-pro","name":"Gateway Pro",
+  "provider":"OpenAI","category":"premium","credit_cost":3,
+  "supports_free_requests":false,"default":false,
+  "max_input_chars":16000,"max_output_tokens":2048,
+  "revision":1,"description":"Detailed answers","logo_url":null}]}</pre>
+</section>
+<section class="card">
+<div class="row"><h2>Generate text</h2>{{ copy('example','Copy cURL') }}</div>
+<p><code>POST /api/v1/generate</code> accepts a non-empty string <code>prompt</code> and optional public <code>model</code> ID. Omit the model to use the default standard model. Unknown or disabled IDs fail without a charge. Respect the selected model’s input limit and the 64 KiB JSON body limit.</p>
+{% include 'curl.html' %}
+<div class="row"><h3>Choose a specific model</h3>{{ copy('selected-call') }}</div>
+<pre id="selected-call" class="snippet">curl "{{ url_for('generate',_external=true) }}" \
+  -H "Authorization: Bearer $GATEWAY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gateway-pro","prompt":"Write a short greeting"}'</pre>
+<h3>Example response</h3>
+<pre class="snippet">{"output":"Hello!","provider":"openai","model":"upstream-model",
+ "model_id":"gateway-pro","billing":{"source":"paid",
+ "credits_used":3,"credits_remaining":97,"free_remaining":20}}</pre>
+<p>Use <code>model_id</code> for subsequent calls. The <code>model</code> response field identifies the upstream model. Prompt and output text are excluded from gateway history.</p>
+<div class="row"><h3>Python with requests</h3>{{ copy('python') }}</div>
+<pre id="python" class="snippet">import os
 import requests
 
 response = requests.post(
-    "{{ url_for('generate', _external=True) }}",
+    "{{ url_for('generate',_external=true) }}",
     headers={"Authorization": "Bearer " + os.environ["GATEWAY_KEY"]},
     json={"prompt": "Write a short greeting"},
-    timeout=40,
+    timeout=130,
 )
-response.raise_for_status()
-print(response.json()["output"])</pre>
-  </section>
-  <section class="card">
-    <div class="row"><h2>Check usage</h2>{{ copy('usage', 'Copy cURL') }}</div>
-    <p><code>GET /api/v1/usage</code> returns the current key’s usage without spending a request. The model is shared across customers. <code>configured</code> means a provider key is saved. It does not guarantee an upstream response.</p>
-    <pre class="snippet" id="usage">curl "{{ url_for('customer_usage', _external=True) }}" \
-  -H "Authorization: Bearer $GATEWAY_KEY"</pre>
-    <h3>Example response</h3>
-    <pre class="snippet">{
-  "name": "Support assistant",
-  "provider": "openai", "model": "gpt-4o-mini", "configured": true,
-  "daily_limit": 20, "used": 3, "remaining": 17,
-  "resets_at": "2026-12-21T00:00:00Z"
-}</pre>
-    <p>Limits range from 1 to 10,000 requests per day and default to 20. Both the API and playground count toward this limit. Each attempt sent to the provider counts, including failures. Invalid prompts, missing configuration and requests rejected at the limit do not count. Usage resets daily at midnight UTC.</p>
-    <p>The gateway forwards prompts to the configured provider. It stores usage counts and does not save prompt or response text.</p>
-  </section>
-  <section class="card">
-    <h2>Errors</h2>
-    <pre class="snippet">{"error":{"code":"invalid_request","message":"..."}}</pre>
-    <dl>
-      <dt>400 · invalid_request</dt><dd>Check that your JSON contains a valid text prompt.</dd>
-      <dt>401 · unauthorized</dt><dd>The key is missing, invalid, replaced or revoked.</dd>
-      <dt>413 · payload_too_large</dt><dd>Reduce the request body to 64 KiB or less.</dd>
-      <dt>429 · rate_limit_exceeded</dt><dd>Wait the number of seconds in the Retry-After header before retrying.</dd>
-      <dt>502 · provider_error</dt><dd>The upstream provider rejected the request or returned no usable text.</dd>
-      <dt>503 · provider_unavailable</dt><dd>The provider key is missing or unreadable. Contact the administrator.</dd>
-      <dt>504 · provider_timeout</dt><dd>The provider timed out. A retry will use another request.</dd>
-    </dl>
-  </section>
-</article>
+data = response.json()
+if response.ok:
+    print(data["output"], data["billing"])
+else:
+    print(response.status_code, data["error"])</pre>
+<div class="row"><h3>Server-side JavaScript with fetch</h3>{{ copy('js') }}</div>
+<pre id="js" class="snippet">async function generate(prompt, model) {
+  const response = await fetch("{{ url_for('generate',_external=true) }}", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + process.env.GATEWAY_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({prompt, model})
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error.message);
+  return data;
+}
+generate("Write a short greeting").then(console.log).catch(console.error);</pre>
+</section>
+<section class="card">
+<div class="row"><h2>Balances and pricing</h2>{{ copy('reads','Copy cURL') }}</div>
+<p><code>GET /api/v1/usage</code> shows the current customer’s free allowance and purchased credits. <code>GET /api/v1/plans</code> shows packages and MMK prices. These reads and model discovery are free.</p>
+<pre class="snippet" id="reads">curl "{{ url_for('customer_usage',_external=true) }}" -H "Authorization: Bearer $GATEWAY_KEY"
+curl "{{ url_for('list_plans',_external=true) }}" -H "Authorization: Bearer $GATEWAY_KEY"</pre>
+<pre class="snippet">{"name":"Support","daily_limit":20,"used":3,"remaining":17,
+ "paid_credits":97,"total_available":114,"configured":true,
+ "model":"upstream-model","provider":"openai","model_id":"gateway-fast",
+ "resets_at":"2026-12-21T00:00:00Z"}</pre>
+<pre class="snippet">{"plans":[{"id":1,"name":"Starter","credits":100,
+ "price":5000,"currency":"MMK"}]}</pre>
+<p>Free standard attempts reset at midnight UTC (06:30 Myanmar). The API and playground share both balances. Free attempts count even if the provider fails. After the free allowance, a standard success costs one credit. Premium requests always reserve the listed credits. Failed paid requests release the hold. Purchased credits never expire.</p>
+<p>To <a href="/pricing">buy credits</a>, choose a package and wallet, transfer the exact amount and submit the transaction ID. An administrator checks the merchant account and approves or rejects the order. Track it under Payment History.</p>
+</section>
+<section class="card"><h2>API errors</h2>
+<pre class="snippet">{"error":{"code":"insufficient_credits",
+ "message":"This model requires 3 credits.",
+ "required":3,"available":1,"purchase_url":"/pricing"}}</pre>
+<dl>
+<dt>400 · invalid_request</dt><dd>Check the JSON content type, prompt, length and model ID format.</dd>
+<dt>401 · unauthorized</dt><dd>The bearer key is missing, invalid, replaced or revoked.</dd>
+<dt>402 · insufficient_credits</dt><dd>Buy more credits or select a less expensive model.</dd>
+<dt>404 · model_unavailable</dt><dd>Refresh the model list and select an available ID.</dd>
+<dt>413 · payload_too_large</dt><dd>Reduce the request body to 64 KiB or less.</dd>
+<dt>429 · rate_limit_exceeded</dt><dd>Standard access is exhausted. Buy credits or wait the seconds in Retry-After.</dd>
+<dt>502 · provider_error</dt><dd>The provider failed or returned unusable text.</dd>
+<dt>503 · provider_unavailable</dt><dd>The default model or credential is unavailable. Contact your administrator.</dd>
+<dt>504 · provider_timeout</dt><dd>The request timed out. Check your usage before retrying. Each submission is a new request.</dd>
+</dl></section></article>
 {% endblock %}

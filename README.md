@@ -1,33 +1,30 @@
-# AI Provider Gateway
+# AI Gateway 2.0
 
-Serve text generation from your own OpenAI or Gemini account using Flask and SQLite. An administrator selects one shared provider and model and issues a gateway key for each customer application. Customers can run prompts from their browser or their server. The same daily quota covers both.
+A Flask and SQLite text API with administrator-issued customer keys, configurable models, free daily usage, prepaid credits and manual KBZPay or WavePay verification. Designed for one administrator and a single persistent SQLite database shared by the web workers.
 
-| Path | Purpose |
+| Page | Purpose |
 | --- | --- |
-| `/` and `/portal` | Customer sign-in, playground and daily usage |
-| `/docs` | Public API reference and copyable examples |
-| `/login` and `/dashboard` | Administrator sign-in, provider configuration and access management |
-| `POST /api/v1/generate` | Send a text prompt with a bearer key |
-| `GET /api/v1/usage` | Read the current key’s quota and active model |
+| `/login` and `/dashboard` | Admin console, revenue and provider status |
+| `/portal` and `/portal/playground` | Customer sign-in, balances and model selection |
+| `/portal/models` and `/portal/history` | Published catalog, latest 100 calls and latest 100 credit events |
+| `/pricing` and `/portal/billing` | Buy credits, view orders and follow payment verification |
+| `/docs` | Public integration guide and copyable examples for the current host |
+
+Existing installation? Follow [the upgrade procedure](#upgrade-an-existing-pythonanywhere-installation) before launching the new app.
 
 ## Local setup
 
-Use Python 3.10 or newer. Create a virtual environment and install dependencies:
+Use Python 3.10 or newer. Install dependencies and generate unique secrets **only for a new installation**.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-```
-
-Create two secrets and store their output securely. Do not commit them:
-
-```bash
+python -m pip install -r requirements.txt
 python -c 'import secrets; print(secrets.token_urlsafe(48))'
 python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
 ```
 
-Set `FLASK_SECRET_KEY` to the first value and `ENCRYPTION_KEY` to the second. Keep `ENCRYPTION_KEY` unchanged: losing it makes saved provider keys unreadable. `DATABASE_PATH` optionally sets an absolute SQLite path; by default the database is under `instance/`. For local HTTP testing only, set `COOKIE_SECURE=0`. Production should use HTTPS with the default secure cookie setting.
+Set `FLASK_SECRET_KEY` to the first output and `ENCRYPTION_KEY` to the Fernet key. Keep both outside version control, back up the encryption key separately and never regenerate it during deployment. Losing it makes the provider credentials unreadable. `DATABASE_PATH` can point to an absolute SQLite path. It defaults to `instance/gateway.sqlite3`.
 
 ```bash
 export FLASK_SECRET_KEY='your-random-session-secret'
@@ -37,106 +34,188 @@ flask --app app:create_app set-admin-password
 flask --app app:create_app run
 ```
 
-Back up the SQLite database and encryption key separately. Use the same `set-admin-password` command to reset the administrator password.
+Use `COOKIE_SECURE=0` only for local HTTP. Production requires HTTPS with secure cookies. The password command also resets the single administrator password. The first application startup creates or migrates the database.
 
-## Serving customers
+## Configure the gateway
 
-1. Open `/login`, save a provider key and select a model available to that account. Save the route, then use **Test saved route** to send one small live request. It can incur provider charges. It does not use a customer's quota.
-2. Under **Register a customer**, enter the customer's application name and daily limit. Send the one-time key privately with your `/portal` URL. Anyone holding that key can generate text and see that application's usage.
-3. The customer signs in at `/portal` with the gateway key. A signed browser session lasts up to eight hours. The playground runs single prompts and displays the result. Refresh the dashboard to see requests made by other software. Use **Sign out** on shared computers.
-4. The admin dashboard shows usage by customer. **Replace** issues a new key for the same application and preserves the counter and daily limit. **Revoke** disables the application. Both invalidate the previous key and associated browser sessions on their next request.
+1. Open **AI Providers**. OpenAI Chat Completions, Google Gemini GenerateContent and Anthropic Messages are preconfigured without credentials. For another service add its display name, optional logo, connection format, full HTTPS endpoint, authentication header, optional scheme and timeout (1–120 seconds). For OpenAI-compatible APIs the default is `Authorization` with `Bearer`. Gemini uses `x-goog-api-key` and Anthropic uses `x-api-key`, both with a blank scheme. Use only services you trust with prompts and credentials.
+2. Under **API Keys**, save a named credential for that provider. The same key can power many models. Keys are encrypted with Fernet and cannot be read back from the UI. Each credential stays with its original provider. To change the endpoint or connector once keys have been assigned, create a separate provider and enter a credential for it.
+3. Under **AI Models**, create a draft with a stable public ID, the upstream model ID your account can access, assigned credential, description, category, input limit (1–16,000 characters) and output token limit (1–131,072, within the upstream model's capabilities). Use a bare Gemini model ID. Standard requests cost one credit after free usage. Premium costs are positive whole credits.
+4. Choose **Test model**, then **Publish** after a successful response. Each test makes a real, potentially billable provider call with a short fixed prompt outside customer accounting. Provider and key test buttons use the first linked model with an enabled credential. Test each individual model before publishing. Editing a model, changing a connection, disabling a key or rotating its secret invalidates affected tests and takes those models offline. Re-test and publish again. Use a second tested standard route when changing the only live one.
+5. The first published standard model becomes the default. **Settings** lets you choose another one and set the free allowance for new customers (initially 20, range 1–10,000). Disabling the default promotes another published standard model when possible. With no standard model, prompt-only calls return 503. An explicit disabled model always returns 404.
+6. In **Customers**, register an application by name and set its daily limit. Send the one-time `gw_…` key privately with your `/portal` and `/docs` URLs. Only a hash is saved. Customers sign in with the same key for up to eight hours. **Replace** preserves the account, history and balances. **Revoke** disables access. Both invalidate the previous key and sessions on subsequent requests. Replace any key that has appeared in chat, logs or a repository.
 
-The gateway sends prompts to the configured provider and stores usage counters without saving the prompt or generated text. Provider data handling and charges depend on your account. The service uses administrator-issued access and does not collect customer payments.
+### Custom JSON services
+
+Use a single HTTPS POST with static JSON and literal placeholders as entire string values. Supply a response path such as `results.0.text` to extract text from `{"results":[{"text":"Hello"}]}`. For example, save this request template.
+
+```json
+{"engine":"{model}","inputs":[{"text":"{prompt}"}],"limit":"{max_tokens}"}
+```
+
+The gateway inserts the prompt as a JSON string and the output limit as an integer. Both placeholders are required. `{model}` is optional and can also appear in an endpoint path. No code or template expressions run. Use an authentication header for the key. Images accept PNG or JPEG, at most four megapixels within a 2 MiB admin form, and are re-encoded as PNG.
+
+Only public HTTPS hosts on port 443 are accepted. URLs with embedded credentials, queries or fragments are rejected. Custom hosts are resolved again at call time and all returned addresses must be public. The connection pins a validated IP while verifying the hostname over TLS. Redirects are rejected. Responses are capped at 2 MiB. Built-in endpoints can use the host's HTTPS proxy. Other endpoints need direct outbound HTTPS for IP pinning. Test from the deployed host before promising access. Streaming, multi-step authentication and other protocols require additional connectors.
+
+## Credits and payments
+
+**Pricing Plans** starts with three unpublished drafts, Starter (100 credits), Professional (500) and Business (1,000). Set a positive whole MMK price before publishing. Pricing shows the standard request count and what the package would buy if spent entirely on each premium model at current costs. Set prices with the provider's input and output costs in mind.
+
+In **Payment Methods**, enter the merchant recipient, number, optional QR and instructions for KBZPay or WavePay, then enable the wallet. Customers choose a package and wallet at `/pricing`. Every order gets a unique ID and keeps a snapshot of the price, credits and payment details including the QR image. The customer transfers the exact amount, then submits the wallet transaction ID (5–80 letters, digits, dots, underscores or hyphens, starting with a letter or digit). References are compared case-insensitively per wallet. The customer sees only the last four characters.
+
+**Check the incoming transfer in your merchant account.** Match the reference, amount, recipient and wallet to the order in **Payment Orders**. Check the verification box and approve only confirmed payments. Reject mismatches with a reason the customer can see. Pending and approved orders cannot reuse a reference on the same wallet. Approval and the unique purchase ledger entry commit in one transaction. There is no automatic wallet integration, recurring payment or subscription.
+
+- Free standard attempts reset at 00:00 UTC (06:30 Myanmar). The API and playground share usage. Attempts sent to a provider count even when the provider fails.
+- Purchased credits accumulate and never expire. Premium requests always require credits. Standard calls use one purchased credit when free requests run out.
+- The app reserves the current cost under a short SQLite write lock, then releases the lock before contacting the provider. Success captures the hold. Failure or timeout restores it. An abandoned request expires after five minutes, recovered on subsequent traffic or by running `flask --app app:create_app recover-credits`. A late completion cannot spend or return credits twice.
+- Usage logs store metadata including customer, time, channel, model, provider, charge, duration and status. The app does not persist prompts or generated text. Provider data handling depends on the selected service. The credit ledger is permanent. Monitor database size and back up regularly.
 
 ## Developer API
 
-Store the customer key in the calling server’s `GATEWAY_KEY` environment variable. Keep it out of client-side code, URLs and source control. Use HTTPS for your deployment. The public guide at `/docs` includes examples for the current host.
+Store your administrator-issued key in the calling server's `GATEWAY_KEY` environment variable. Keep it out of client-side JavaScript, URLs and source control. All calls require HTTPS and `Authorization: Bearer YOUR_CLIENT_KEY`. Browser sign-in does not authenticate API requests. Replace the sample host as needed.
+
+| Method | Path | Response |
+| --- | --- | --- |
+| GET | `/api/v1/models` | Published model IDs, names, providers, costs, descriptions, limits and default flag |
+| GET | `/api/v1/usage` | Free usage, next UTC reset, default model and available paid credits |
+| GET | `/api/v1/plans` | Published packages with integer MMK prices and credit quantities |
+| POST | `/api/v1/generate` | One generated text response and the resulting balances |
 
 ```bash
-curl -X POST "https://YOUR_USERNAME.pythonanywhere.com/api/v1/generate" \
+BASE=https://domak.pythonanywhere.com/api/v1
+curl "$BASE/models" -H "Authorization: Bearer $GATEWAY_KEY"
+curl "$BASE/usage" -H "Authorization: Bearer $GATEWAY_KEY"
+curl "$BASE/plans" -H "Authorization: Bearer $GATEWAY_KEY"
+curl "$BASE/generate" \
   -H "Authorization: Bearer $GATEWAY_KEY" \
   -H "Content-Type: application/json" \
   -d '{"prompt":"Write a short greeting"}'
 ```
 
-Send a non-empty prompt of at most 16,000 characters within a 64 KiB JSON request body. The response is a single JSON object.
+Discovery and balance reads are free. Example responses use illustrative model names and prices.
 
 ```json
-{"output":"Hello!","provider":"openai","model":"gpt-4o-mini"}
+{"models":[{"id":"gateway-pro","name":"Gateway Pro","provider":"OpenAI","category":"premium","credit_cost":3,"supports_free_requests":false,"default":false,"max_input_chars":16000,"max_output_tokens":2048,"description":"Detailed answers","logo_url":null,"revision":1}]}
+```
+```json
+{"name":"Support","daily_limit":20,"used":0,"remaining":20,"paid_credits":100,"total_available":120,"provider":"openai","model":"upstream-model","model_id":"gateway-fast","configured":true,"resets_at":"2026-12-21T00:00:00Z"}
+```
+```json
+{"plans":[{"id":1,"name":"Starter","credits":100,"price":5000,"currency":"MMK"}]}
 ```
 
-### Checking usage
+Use a non-empty string `prompt` within the selected model's character limit and a maximum 64 KiB JSON body. Omit `model` for the administrator's standard default. To select a specific model, use its public ID from the catalog.
 
 ```bash
-curl "https://YOUR_USERNAME.pythonanywhere.com/api/v1/usage" \
-  -H "Authorization: Bearer $GATEWAY_KEY"
+curl https://domak.pythonanywhere.com/api/v1/generate \
+  -H "Authorization: Bearer $GATEWAY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gateway-pro","prompt":"Write a short greeting"}'
 ```
 
 ```json
-{
-  "name": "Support assistant",
-  "provider": "openai",
-  "model": "gpt-4o-mini",
-  "configured": true,
-  "daily_limit": 20,
-  "used": 3,
-  "remaining": 17,
-  "resets_at": "2026-12-21T00:00:00Z"
-}
+{"output":"Hello!","provider":"openai","model":"upstream-model","model_id":"gateway-pro","billing":{"source":"paid","credits_used":3,"credits_remaining":97,"free_remaining":20}}
 ```
 
-The `configured` field indicates that a provider key is saved. Each customer gets 1–10,000 requests per day, default 20. Usage resets at midnight UTC. Attempts sent to the provider count even if the provider fails. Usage checks, invalid prompts, missing or unreadable provider credentials and requests blocked by the daily limit do not consume requests.
+The response retains `provider` and upstream `model` for existing integrations. Use `model_id` for future requests. Free attempts have `source: "free"` and `credits_used: 0`. In usage, `total_available` is the number of standard requests possible at the current balance.
 
-Errors use `{"error":{"code":"...","message":"..."}}`. The API returns `400 invalid_request`, `401 unauthorized`, `413 payload_too_large`, `429 rate_limit_exceeded`, `502 provider_error`, `503 provider_unavailable` or `504 provider_timeout`. On HTTP 429, wait the number of seconds given by the `Retry-After` header.
-
-### Python client
+### Python
 
 ```python
 import os
 import requests
 
 response = requests.post(
-    "https://YOUR_USERNAME.pythonanywhere.com/api/v1/generate",
+    "https://domak.pythonanywhere.com/api/v1/generate",
     headers={"Authorization": "Bearer " + os.environ["GATEWAY_KEY"]},
     json={"prompt": "Write a short greeting"},
-    timeout=40,
+    timeout=130,
 )
-response.raise_for_status()
-print(response.json()["output"])
+data = response.json()
+if response.ok:
+    print(data["output"], data["billing"])
+else:
+    print(response.status_code, data["error"])
 ```
 
-## PythonAnywhere deployment
+### Server-side JavaScript
 
-### Updating an existing installation
+```javascript
+async function generate(prompt, model) {
+  const response = await fetch("https://domak.pythonanywhere.com/api/v1/generate", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + process.env.GATEWAY_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({prompt, model})
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error.message);
+  return data;
+}
+generate("Write a short greeting").then(console.log).catch(console.error);
+```
 
-Back up the database. In the project's Bash console run `git pull --ff-only origin main`, then reload the Web app. Keep the same encryption key, session secret and database path. Existing keys, limits and counters from the daily quota version continue to work. If you configured a static mapping, make sure `/static/` points to this project's `static/` directory. Enable HTTPS before distributing customer keys.
+### JSON errors
 
-Sign in at `/login` and use **Test saved route**. Create a test key and use a private browser window to verify `/portal`, submit one prompt, then check `/api/v1/usage` using that key. Check the reported model and count before inviting customers.
+```json
+{"error":{"code":"insufficient_credits","message":"This model requires 3 credits.","required":3,"available":1,"purchase_url":"/pricing"}}
+```
 
-### First deployment
+| HTTP | Code | Action |
+| --- | --- | --- |
+| 400 | `invalid_request` | Check JSON object, prompt length, encoding and model format. |
+| 401 | `unauthorized` | Check the bearer key or request a replacement. |
+| 402 | `insufficient_credits` | Buy credits for the premium model or choose another model. |
+| 404 | `model_unavailable` | Refresh the catalog. No silent fallback or charge occurs. |
+| 413 | `payload_too_large` | Reduce the JSON body to 64 KiB or less. |
+| 429 | `rate_limit_exceeded` | Standard access is exhausted. Buy credits or wait the `Retry-After` seconds. |
+| 502 | `provider_error` | Check provider availability, authentication, quota and response format. |
+| 503 | `provider_unavailable` | Check the published default and encrypted credential. |
+| 504 | `provider_timeout` | Check usage before resubmitting. Each submission is a new request. |
 
-1. Upload this project to your PythonAnywhere home directory. Create a virtual environment for the Python version selected in the Web tab and run `pip install -r requirements.txt` in it.
-2. Set `FLASK_SECRET_KEY` and `ENCRYPTION_KEY` as environment variables for the web app. In a Bash console with those variables set, run `flask --app app:create_app set-admin-password`. Use the same `DATABASE_PATH` for the console and web app if you override it. Keep the database in a writable, persistent directory.
-3. Create a **Manual configuration** web app in the Web tab, select the same Python version and virtual environment, and edit its WSGI file to add your project directory to `sys.path` and import `application` from `wsgi.py`:
+## Upgrade an existing PythonAnywhere installation
 
-   ```python
-   import sys
-   sys.path.insert(0, '/home/YOUR_USERNAME/ai-proxy-app')
-   from wsgi import application
-   ```
-
-4. Reload the web app. Log in at `/login`, save provider keys, select a model, and register a client. Test `/api/v1/generate` using the issued key. Keep `COOKIE_SECURE` unset or `1` on HTTPS.
-
-PythonAnywhere [documents Flask WSGI setup](https://help.pythonanywhere.com/pages/Flask/). Its [free accounts restrict outbound internet access](https://help.pythonanywhere.com/pages/403ForbiddenError); verify calls to both provider endpoints on your own account. Live provider calls require valid provider keys and available account quota.
-
-### Troubleshooting provider failures
-
-If `/api/v1/generate` returns `502 provider_error`, check the PythonAnywhere web app error log for `Provider HTTP error: provider=... status=...`. A provider HTTP status can point to an invalid key, unavailable model, quota, or outbound access issue. The app logs the provider name and status, not the API key or prompt. If the endpoint returns `504 provider_timeout`, check that the selected provider's endpoint is reachable from your PythonAnywhere account and that its key and model are configured. Reload the web app after pulling code updates.
-
-For a Gemini HTTP 404, check the **Active provider** section of the dashboard. Set provider to Gemini and enter a Gemini model ID available to your API key, such as `gemini-3.5-flash-lite`, then save. A model selected for OpenAI will not work with Gemini. Existing saved settings are not overwritten by code updates.
-
-## Tests
+1. Schedule a quiet maintenance window, stop incoming writes and allow in-flight calls to finish. Record the current Git commit with `git rev-parse HEAD`. Check the WSGI configuration for the **actual** database path, virtual environment and secrets. Preserve the current `ENCRYPTION_KEY` and `FLASK_SECRET_KEY`. Verify the latest backup is available separately.
+2. In the PythonAnywhere Bash console, activate the virtual environment configured in the Web tab. Pull the files and run the standalone backup utility **before reloading, importing the app or running a Flask command**. Pulling code alone does not migrate the database. If the site automatically restarts on source changes, stop it first.
 
 ```bash
-python -m unittest discover -s tests -v
+cd /home/domak/ai-proxy-app
+git pull --ff-only origin main
+export DATABASE_PATH=/home/domak/ai-proxy-app/instance/gateway.sqlite3
+python backup.py --database "$DATABASE_PATH"
 ```
+
+3. If the site uses a different database, substitute that path above. The script opens the source read-only, creates a private timestamped snapshot in `~/gateway-backups` and checks its integrity. Stop on any error. Retain that snapshot with the old commit ID. Install dependencies with `python -m pip install -r requirements.txt`. Run `python -m unittest discover -s tests` in the project root. Tests use disposable databases.
+4. Reload the Web app with the original secrets and database path. Startup upgrades SQLite to schema version 3 in a transaction. It preserves the administrator, customer hashes, revocations, daily limits and current daily counters. Legacy per-minute counts are discarded. Existing encrypted provider keys become named credentials. A previously active model with a saved key is carried forward as the published standard default so prompt-only clients continue working. Other models require successful live tests. New balances start at zero, plans are drafts and wallets are disabled.
+5. Follow the verification checklist below before reopening sales. **Rollback** requires stopping workers, retaining a copy of the new database, restoring the previous code and pointing `DATABASE_PATH` at a separate restored copy of the verified pre-upgrade backup. Use the original secrets. Never run old workers against the upgraded database. Reconcile any intervening orders and charges before resuming service.
+
+## First PythonAnywhere deployment
+
+1. Clone [ai-proxy-app](https://github.com/PhyoeKyawThan/ai-proxy-app) into your home directory. Create a virtual environment matching your selected Python version and install `requirements.txt`.
+2. Configure both secrets outside the repository in the WSGI environment before importing the application. A Bash console's exports do not automatically reach web workers. Set the same variables and absolute `DATABASE_PATH` in your console. Run `flask --app app:create_app set-admin-password` once.
+3. In the Web tab choose manual configuration, the matching interpreter and virtual environment. For example, create a private file `/home/domak/gateway-secrets.json` with mode `600` containing `FLASK_SECRET_KEY`, `ENCRYPTION_KEY` and `DATABASE_PATH` as JSON strings. Use this WSGI file, adjusting the paths for your username.
+
+```python
+import json
+import os
+import sys
+
+sys.path.insert(0, "/home/domak/ai-proxy-app")
+with open("/home/domak/gateway-secrets.json", encoding="utf-8") as config:
+    values = json.load(config)
+for name in ("FLASK_SECRET_KEY", "ENCRYPTION_KEY", "DATABASE_PATH"):
+    os.environ[name] = values[name]
+from wsgi import application
+```
+
+4. Enable HTTPS, leave secure cookies enabled and point any `/static/` mapping at the project's `static/` directory. Keep secrets, backups and databases outside public mappings. Reload and configure models and wallets. See [PythonAnywhere's Flask guide](https://help.pythonanywhere.com/pages/Flask/).
+
+### Deployment verification
+
+- Sign in at `/login`. Verify the migrated customers, daily usage, default model and named keys. Run **Test model** for OpenAI, Gemini, Claude and each custom service you intend to offer **from this deployment**. Live tests use your upstream quota. [Free PythonAnywhere accounts restrict outbound connections](https://help.pythonanywhere.com/pages/403ForbiddenError/). Custom hosts using pinned direct TLS require hosting that permits direct outbound connections. Keep unreachable routes unpublished.
+- On 404 from a provider, check the upstream ID and account access. On 401 or 403, check credentials, permissions and hosting restrictions. On 429, check provider quota. The app logs the provider and HTTP status without the credential or prompt.
+- Issue a test customer key. In a private browser, check `/portal`, switch models and compare a free call against `GET /api/v1/usage`. Verify an existing client can still send only a prompt. Check that unknown models fail without charging.
+- On a staging copy, test both wallet methods, masked references, rejection and one approval. Verify exactly one credit increase, a premium debit and a failed paid request returning the held credits. Never approve an unverified production payment. Confirm pricing, QR images, wallet numbers and instructions before publishing.
+- Run `python -m unittest discover -s tests -v` for offline checks. Provider traffic is mocked. Automated checks do not verify that a live model or merchant account is accessible.

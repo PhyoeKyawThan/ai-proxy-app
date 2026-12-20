@@ -1,7 +1,8 @@
 {% extends 'customer.html' %}
+{% block title %}AI Playground{% endblock %}
 {% block content %}
 <div class="heading">
-  <div><h1>Customer dashboard</h1><p>Test your prompts and track today’s API usage.</p></div>
+  <div><h1>AI Playground</h1><p>Choose a model and review the cost before each run.</p></div>
   <a class="outline" href="{{ url_for('api_docs') }}">{{ icon('book') }} Integration guide</a>
 </div>
 <div class="workspace">
@@ -9,20 +10,32 @@
     <div class="row"><h2>{{ icon('spark') }} Playground</h2><button type="button" class="link" id="clear">Clear</button></div>
     <form method="post" id="playground" action="{{ url_for('playground') }}">
       <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label for="model">AI model</label>
+      <select name="model" id="model" data-free="{{ account.remaining }}" data-balance="{{ account.paid_credits }}" required>
+        {% if not selected %}<option value="">Choose a published model</option>{% endif %}
+        {% for m in catalog %}
+        <option value="{{ m.id }}" data-description="{{ m.category|title }}{{ ' · ' ~ m.description if m.description }}" data-limit="{{ m.max_input_chars }}"
+          data-charge="{{ 0 if m.supports_free_requests and account.remaining else m.credit_cost }}" data-revision="{{ m.revision }}"
+          {% if selected==m %}selected{% endif %}>{{ m.name }} · {{ m.provider }} · {{ m.credit_cost }} credit{{ 's' if m.credit_cost!=1 }}</option>
+        {% endfor %}
+      </select>
+      <p class="note" id="description">{{ selected.category|title }}{{ ' · ' ~ selected.description if selected.description }}</p>
+      {% set amount = (0 if selected.supports_free_requests and account.remaining else selected.credit_cost) if selected else 0 %}
+      <input name="quote" type="hidden" value="{{ selected.id }}:{{ selected.revision }}:{{ amount }}">
       <label for="prompt">Prompt</label>
-      <textarea name="prompt" id="prompt" rows="6" required maxlength="{{ max_prompt }}" placeholder="Ask a question or describe a task…">{{ prompt|default('') }}</textarea>
+      <textarea name="prompt" id="prompt" rows="6" required maxlength="{{ selected.max_input_chars or 16000 }}" placeholder="Ask a question or describe a task…">{{ prompt|default('') }}</textarea>
       <div class="row toolbar">
-        <span id="counter" class="note">{{ prompt|default('')|length }} / 16,000</span>
-        <button class="primary" {% if not account.configured or not account.remaining %}disabled{% endif %}>{{ icon('send') }}<span>Run prompt</span></button>
+        <span id="counter" class="note">{{ prompt|default('')|length }} / {{ "{:,}".format(selected.max_input_chars or 16000) }}</span>
+        <button class="primary" {% if not selected or amount > account.paid_credits %}disabled{% endif %}>{{ icon('send') }}<span>Run prompt</span></button>
       </div>
-      <p class="note">Each run uses one request from the same daily limit as your API calls.</p>
+      <p class="cost"><strong id="charge">{% if selected %}This run uses {{ (amount|string ~ ' paid credit' ~ ('s' if amount!=1 else '')) if amount else '1 free request' }}.{% endif %}</strong>
+      <a href="/pricing" id="buy" {% if amount<=account.paid_credits %}hidden{% endif %}>Buy more credits</a></p>
     </form>
     <div id="response" tabindex="-1" aria-live="polite">
       <div class="row"><h3>Response</h3>{% if result %}{{ copy('output') }}{% endif %}</div>
       {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
-      {% if result %}<pre id="output">{{ result.output }}</pre>{% endif %}
-      {% if not account.configured %}<p class="error">No provider key is configured. Contact your administrator.</p>
-      {% elif not account.remaining and not problem %}<p class="error">Daily limit reached. Come back after midnight UTC.</p>
+      {% if result %}<p class="note" id="receipt">{{ result.model_id }} · {{ (result.billing.credits_used|string ~ ' paid credits') if result.billing.source=='paid' else '1 free request' }}</p><pre id="output">{{ result.output }}</pre>{% endif %}
+      {% if not catalog %}<p class="error">No models are available. Contact your administrator.</p>
       {% elif not result and not problem %}<p class="placeholder">Your generated text will appear here.</p>{% endif %}
     </div>
   </section>
@@ -36,14 +49,14 @@
         </svg>
         <div><strong>{{ account.used }}</strong><span>of {{ account.daily_limit }} used</span></div>
       </div>
-      <div class="row"><span>Requests left</span><b>{{ account.remaining }}</b></div>
-      <p class="note">{{ icon('clock') }} Resets at 00:00 UTC</p>
+      <div class="row"><span>Free requests left</span><b>{{ account.remaining }}</b></div>
+      <p class="note">{{ icon('clock') }} Resets at 00:00 UTC · 06:30 Myanmar</p>
     </section>
     <section class="card route">
-      <h2>Model</h2>
-      <p><b>{{ 'OpenAI' if account.provider == 'openai' else 'Gemini' }}</b></p>
-      <code>{{ account.model }}</code>
-      <p class="note">Your administrator selects the model for both the playground and the API.</p>
+      <h2>Purchased credits</h2>
+      <p><b id="balance">{{ account.paid_credits }}</b> available</p>
+      <p class="note">Credits never expire. Standard models use free requests first. Premium models always use credits.</p>
+      <p><a href="/pricing">Buy credits →</a></p>
     </section>
   </aside>
 </div>

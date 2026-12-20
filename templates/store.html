@@ -1,0 +1,62 @@
+{% extends 'customer.html' %}
+{% set title = {'models':'Available models','history':'Usage history','pricing':'Buy credits','billing':'Payment history','order':'Payment details'}[section] %}
+{% block title %}{{ title }}{% endblock %}
+{% macro reference(o) %}{{ '••••' ~ o.reference[-4:] if o.reference else '—' }}{% endmacro %}
+{% block content %}
+<div class="heading"><div><h1>{{ title }}</h1>
+{% if account %}<p>{{ account.remaining }} free requests today · {{ account.paid_credits }} purchased credits</p>{% endif %}</div>
+{% if section=='order' %}<a href="/portal/billing">All payments →</a>{% elif section!='pricing' %}<a class="outline" href="/pricing">Buy credits</a>{% endif %}</div>
+{% if section=='models' %}
+<p class="intro-text">Your prompt goes to the provider shown below. Standard models use free requests first. Premium models always use purchased credits.</p>
+<div class="catalog">
+{% for m in catalog %}<section class="card product"><div class="row"><span class="tag">{{ m.category|title }}</span><small>{{ m.provider }}</small></div>
+<h2>{% if m.logo_url %}<img width="30" height="30" alt="" src="{{ m.logo_url }}">{% endif %}{{ m.name }}{{ ' · Default' if m.default }}</h2><p><code>{{ m.id }}</code></p>
+<p>{{ m.description }}</p><p>{{ '{:,}'.format(m.max_input_chars) }} input characters · {{ '{:,}'.format(m.max_output_tokens) }} output tokens</p>
+<strong>{{ '1 free request or 1 credit' if m.supports_free_requests else (m.credit_cost|string ~ ' paid credit' ~ ('s' if m.credit_cost!=1 else '')) }}</strong>
+<a class="primary" href="{{ url_for('play',model=m.id) }}">Try in playground {{ icon('arrow') }}</a></section>
+{% else %}<p>No models have been published yet.</p>{% endfor %}</div>
+{% elif section=='pricing' %}
+<p class="intro-text">Credits never expire. One standard request costs one credit after your daily allowance. Each example below assumes the entire package goes to that model. Prices are in MMK.</p>
+<div class="catalog">
+{% for plan in plans %}<section class="card product"><h2>{{ plan.name }}</h2><strong class="price">{{ '{:,}'.format(plan.price) }} MMK</strong>
+<p>{{ '{:,}'.format(plan.credits) }} credits · One-time purchase</p>
+<div class="examples"><div class="row"><span>Standard requests</span><b>{{ plan.credits }}</b></div>
+{% for m in catalog if m.category=='premium' %}<div class="row"><span>{{ m.name }} requests</span><b>{{ plan.credits // m.credit_cost }}</b></div>{% endfor %}</div>
+{% if not account %}<a href="/portal" class="outline">Sign in to buy</a>
+{% elif wallets %}<form method="post" action="{{ url_for('checkout',plan_id=plan.id) }}">
+<input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="offer" value="{{ plan.price }}:{{ plan.credits }}">
+<label>Payment method<select name="wallet">{% for w in wallets %}<option value="{{ w.id }}">{{ w.wallet }}</option>{% endfor %}</select></label>
+<button class="primary">Continue to payment {{ icon('arrow') }}</button></form>
+{% else %}<p>Wallet payments are currently unavailable.</p>{% endif %}</section>
+{% else %}<section class="card"><h2>No packages available</h2><p>Check back when the administrator publishes pricing.</p></section>{% endfor %}</div>
+<p class="note">Transfer using the wallet details on your order, then submit the receipt reference. Your balance updates after the administrator verifies the payment.</p>
+{% elif section=='order' %}
+<div class="workspace"><section class="card product"><div class="row"><h2>{{ order.plan_name }} · {{ order.credits }} credits</h2><span class="tag">{{ order.status|title }}</span></div>
+<p>Order <code>{{ order.id }}</code> · {{ order.created_at }} UTC</p>
+<strong class="price">{{ '{:,}'.format(order.price) }} MMK</strong>
+{% if order.status=='unpaid' %}
+<p>Transfer the exact amount to this {{ order.wallet }} account. Confirm the recipient name in your wallet before sending.</p>
+<h3>{{ order.recipient }} · {{ order.number }}</h3><p class="instructions">{{ order.instructions or '' }}</p>
+{% if order.qr_id %}<img class="qr" alt="{{ order.wallet }} payment QR" src="{{ url_for('order_qr',oid=order.id) }}">{% endif %}
+{% else %}
+<p>{{ order.wallet }} · {{ order.recipient }} · Reference {{ reference(order) }}</p>
+{% if order.status=='pending' %}<p>Awaiting manual verification. Please keep your receipt and avoid sending another transfer.</p>
+{% elif order.status=='approved' %}<p class="success">Your account received {{ order.credits }} credits.</p>
+{% else %}<p class="error">Rejected · {{ order.reason }}</p><p>Contact the administrator with your order number if you need help.</p>{% endif %}
+{% endif %}</section>
+{% if order.status=='unpaid' %}<section class="card product"><h2>After your transfer</h2><p>Enter the transaction ID from your receipt. Never enter a PIN or one-time password.</p>
+<form method="post"><input type="hidden" name="csrf" value="{{ session.csrf }}"><label>Transaction ID<input name="reference" required minlength="5" maxlength="80" autocomplete="off"></label><button class="primary">Submit for verification</button></form></section>{% endif %}</div>
+{% elif section=='billing' %}
+<section class="card scroll"><table><thead><tr><th>Order · UTC</th><th>Package</th><th>MMK</th><th>Wallet</th><th>Reference</th><th>Status</th></tr></thead><tbody>
+{% for o in orders %}<tr><td><a href="{{ url_for('order',oid=o.id) }}">{{ o.id }}</a><br>{{ o.created_at }}</td><td>{{ o.plan_name }} · {{ o.credits }} credits</td><td>{{ '{:,}'.format(o.price) }}</td><td>{{ o.wallet }}</td><td>{{ reference(o) }}</td><td><span class="tag">{{ o.status|title }}</span></td></tr>
+{% else %}<tr><td colspan="6">No orders yet.</td></tr>{% endfor %}</tbody></table></section>
+{% elif section=='history' %}
+<section class="card scroll"><h2>Latest 100 requests</h2><table><thead><tr><th>UTC</th><th>Model</th><th>Channel</th><th>Status</th><th>Charge</th><th>ms</th></tr></thead><tbody>
+{% for r in logs %}<tr><td>{{ r.at }}</td><td>{{ r.model_id }}</td><td>{{ r.channel }}</td><td>{{ r.status }}</td>
+<td>{{ '1 free' if r.source=='free' else r.cost|string ~ ' credits' if r.status=='success' else 'Held' if r.status=='pending' else 'Refunded' }}</td><td>{{ r.duration_ms if r.duration_ms!=none else '—' }}</td></tr>
+{% else %}<tr><td colspan="6">No requests yet.</td></tr>{% endfor %}</tbody></table></section>
+<section class="card scroll"><h2>Latest 100 credit transactions</h2><table><thead><tr><th>UTC</th><th>Activity</th><th>Order or request</th><th>Change</th><th>Balance</th></tr></thead><tbody>
+{% for e in entries %}<tr><td>{{ e.created_at }}</td><td>{{ {'reserve':'Reserved','capture':'Completed','release':'Returned','purchase':'Purchased'}[e.kind] }}</td><td>{{ e.order_id or e.request_id }}</td><td>{{ '%+d'|format(e.delta) }}</td><td>{{ e.balance }}</td></tr>
+{% else %}<tr><td colspan="5">No credit transactions yet.</td></tr>{% endfor %}</tbody></table></section>
+{% endif %}
+{% endblock %}

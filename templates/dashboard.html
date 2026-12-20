@@ -1,59 +1,122 @@
-{% extends 'base.html' %}{% block title %}Dashboard{% endblock %}{% block breadcrumb %}Overview{% endblock %}{% block content %}
-<div class="page-heading"><div><div class="eyebrow">CONTROL CENTER</div><h1>Overview</h1><p>Manage your AI providers and the software that connects to them.</p></div><a class="button button-quiet" href="{{ url_for('api_docs') }}">View API guide <span aria-hidden="true">↗</span></a></div>
-<div class="stats-grid"><div class="stat-card"><span class="stat-label">ACTIVE PROVIDER</span><strong>{{ 'OpenAI' if settings.provider == 'openai' else 'Gemini' }}</strong><span class="stat-detail">{% if settings.provider in configured %}<span class="dot dot-green"></span>{% else %}Key missing · {% endif %}{{ settings.model }}</span></div><div class="stat-card"><span class="stat-label">PROVIDER KEYS</span><strong>{{ configured|length }} <span class="stat-unit">/ 2</span></strong><span class="stat-detail">Saved credentials</span></div><div class="stat-card"><span class="stat-label">ACTIVE CLIENTS</span><strong>{{ active_client_count }}</strong><span class="stat-detail">Registered integrations</span></div></div>
-<div class="section-heading"><h2>Provider setup</h2><p>Connect providers and choose the model used for all requests.</p></div>
-<div class="setup-grid"><section class="panel"><div class="panel-heading"><span class="panel-icon purple">✧</span><div><h3>Active route</h3><p>Default destination for client prompts</p></div></div><form method="post" action="{{ url_for('save_settings') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><div class="form-grid"><label>Provider<select name="provider" id="provider"><option value="openai" {% if settings.provider == 'openai' %}selected{% endif %}>OpenAI</option><option value="gemini" {% if settings.provider == 'gemini' %}selected{% endif %}>Gemini</option></select></label><label>Model ID<input name="model" id="model" value="{{ settings.model }}" required maxlength="100"></label></div><p class="field-hint">Use a model available to your account. Suggested: gpt-4o-mini or gemini-3.5-flash-lite.</p><button class="button" type="submit">Save route</button></form>
-  <form class="test-route" method="post" action="{{ url_for('test_route') }}">
-    <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    <button class="button button-secondary">Test saved route</button>
-    <small>Uses one live provider call. Customer quotas are unaffected.</small>
-  </form>
-</section>
-<section class="panel"><div class="panel-heading"><span class="panel-icon blue">◇</span><div><h3>Provider credentials</h3><p>Encrypted at rest and hidden after saving</p></div></div><div class="provider-list">{% for provider in ['openai','gemini'] %}<form class="provider-row" method="post" action="{{ url_for('save_provider', provider=provider) }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><div class="provider-meta"><span class="provider-symbol {{ provider }}">{{ 'O' if provider == 'openai' else 'G' }}</span><div><strong>{{ 'OpenAI' if provider == 'openai' else 'Gemini' }}</strong><span class="provider-state {{ 'connected' if provider in configured else '' }}">{{ 'Key saved' if provider in configured else 'Not configured' }}</span></div></div><div class="provider-controls"><label class="sr-only" for="key-{{ provider }}">{{ 'OpenAI' if provider == 'openai' else 'Gemini' }} API key</label><input id="key-{{ provider }}" type="password" name="api_key" required autocomplete="off" placeholder="Enter API key"><button class="button button-secondary" type="submit">{{ 'Replace' if provider in configured else 'Connect' }}</button></div></form>{% endfor %}</div></section></div>
-<div class="section-heading clients-heading"><h2>Client access</h2><p>Issue one key per customer application. Share the <a href="{{ url_for('portal') }}">customer dashboard</a> with the key owner.</p></div>
-<section class="panel register-panel"><div class="panel-heading"><span class="panel-icon teal">＋</span><div><h3>Register a customer</h3><p>A new client key will be shown once after registration.</p></div></div><form class="register-form" method="post" action="{{ url_for('register_client') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><label>Customer or application name<input name="name" required maxlength="100" placeholder="e.g. Support assistant"></label><label>Requests per day<input type="number" name="request_limit" min="1" max="10000" value="20" required></label><button class="button" type="submit">Create client key <span aria-hidden="true">→</span></button></form></section>
-<section class="panel client-panel">
-  <div class="client-panel-head">
-    <div><h3>Registered clients</h3><p>API and playground usage reset together at midnight UTC.</p></div>
-    <span class="count-badge">{{ clients|length }} total</span>
-  </div>
-  <div class="table-scroll">
-    <table>
-      <thead><tr><th>CUSTOMER</th><th>STATUS</th><th>USED TODAY</th><th>REQUESTS / DAY</th><th>KEY ACTIONS</th></tr></thead>
-      <tbody>
-      {% for client in clients %}
-        <tr>
-          <td>
-            <span class="client-name"><span class="client-avatar">{{ client.name[0]|upper }}</span>{{ client.name }}</span>
-            <small class="muted">{{ client.created_at }} UTC</small>
-          </td>
-          <td><span class="badge {{ 'badge-muted' if client.revoked_at else 'badge-active' }}">{{ 'Revoked' if client.revoked_at else 'Active' }}</span></td>
-          <td>{{ client.used }} / {{ client.request_limit }}</td>
-          {% if not client.revoked_at %}
-          <td>
-            <form class="inline-form" method="post" action="{{ url_for('update_client_limit', client_id=client.id) }}">
-              <input type="hidden" name="csrf" value="{{ session.csrf }}">
-              <label class="sr-only" for="limit-{{ client.id }}">Daily limit for {{ client.name }}</label>
-              <input id="limit-{{ client.id }}" type="number" name="request_limit" min="1" max="10000" value="{{ client.request_limit }}" required>
-              <button class="small-button">Save</button>
-            </form>
-          </td>
-          <td>
-            <form class="inline-form" method="post" action="{{ url_for('rotate_client', client_id=client.id) }}"
-                  onsubmit="return confirm('The current key and dashboard sessions will stop working immediately. Continue?')">
-              <input type="hidden" name="csrf" value="{{ session.csrf }}">
-              <button class="small-button">Replace</button>
-              <button class="revoke-button" formaction="{{ url_for('revoke_client', client_id=client.id) }}">Revoke</button>
-            </form>
-          </td>
-          {% else %}<td>{{ client.request_limit }}</td><td>—</td>{% endif %}
-        </tr>
-      {% else %}<tr><td class="empty-state" colspan="5">No customers yet. Register your first customer above.</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <p class="table-footnote">Replacing a key preserves usage. Revoking it permanently disables access.</p>
-</section>
-<script>document.getElementById('provider').addEventListener('change', function () { document.getElementById('model').value = this.value === 'gemini' ? 'gemini-3.5-flash-lite' : 'gpt-4o-mini'; });</script>
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block breadcrumb %}{{ title }}{% endblock %}
+{% macro token(id='') %}
+<input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="id" value="{{ id }}">
+{% endmacro %}
+{% macro control(label,name,value='',type='text',required=true,extra='') %}
+<label>{{ label }}<input name="{{ name }}" type="{{ type }}" value="{{ value if value is not none else '' }}" {% if required %}required{% endif %} {{ extra|safe }}></label>
+{% endmacro %}
+{% macro toggle(label, name, value) %}
+<label class="tick"><input type="checkbox" name="{{ name }}" value="1" {% if value %}checked{% endif %}>{{ label }}</label>
+{% endmacro %}
+{% macro picture(label,id) %}
+<label>{{ label }} · PNG or JPEG<input type="file" accept="image/png,image/jpeg" name="image"></label>
+{% if id %}{{ toggle('Remove existing image','remove_image',false) }}{% endif %}
+{% endmacro %}
+{% macro test(id) %}
+<form method="post">{{ token(id) }}<button name="action" value="test" class="small-button">Test {{ {'keys':'key','providers':'connection','models':'model'}[section] }}</button></form>
+{% endmacro %}
+{% macro editor(row=none) %}
+<details class="editor" {% if not row and section in ['keys','models'] and not (credentials if section=='keys' else items) %}open{% endif %}>
+<summary>{{ 'Edit configuration' if row else '+ Add ' ~ {'providers':'provider','keys':'credential','models':'model','plans':'package'}[section] }}</summary>
+<form method="post" class="edit-form" enctype="multipart/form-data">
+{{ token(row.id if row else '') }}
+{% if section != 'payment-methods' %}{{ control('Display name','name',row.name) }}{% endif %}
+{% if section=='providers' %}
+<label>Connection format<select name="kind">{% for kind,name in [('openai','OpenAI-compatible'),('gemini','Google Gemini'),('anthropic','Anthropic'),('custom','Custom JSON')] %}<option value="{{ kind }}" {% if row.kind==kind %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<div class="wide">{{ control('HTTPS endpoint','endpoint',row.endpoint,'url') }}</div>
+{{ control('Authentication header','header',row.header if row else 'Authorization') }}
+{{ control('Scheme (optional)','scheme',row.scheme if row else 'Bearer','text',false) }}
+{{ control('Timeout in seconds','timeout',row.timeout if row else 30,'number',true,'min="1" max="120"') }}
+{{ toggle('Enabled','enabled',not row or row.enabled) }}
+<label class="wide">Request template · Custom JSON only<textarea rows="3" name="template" placeholder='{"model":"{model}","input":"{prompt}","limit":"{max_tokens}"}'>{{ row.template or '' }}</textarea></label>
+{{ control('Text field path · Custom JSON only','response_path',row.response_path,'text',false,'placeholder="results.0.text"') }}
+{{ picture('Provider logo',row.logo_id) }}
+<p class="wide">Assigning a key locks the endpoint and format. Changes to the connection return linked models to draft.</p>
+{% elif section=='keys' %}
+<label>Provider<select name="provider_id" required>{% for p in services if not row or p.id==row.provider_id %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+{{ control('Replacement key (blank keeps current)' if row else 'API key','api_key','','password',not row,'autocomplete="new-password"') }}
+{{ toggle('Enabled','enabled',not row or row.enabled) }}
+<p class="wide">Replacing or disabling this key unpublishes its models until you test and publish them again.</p>
+{% elif section=='models' %}
+{{ control('Public model ID','slug',row.slug,'text',true,'pattern="[a-z0-9][a-z0-9._\\-]*"') }}
+<label>Provider and credential<select name="credential_id" required>{% for key in credentials %}<option value="{{ key.id }}" {% if row.credential_id==key.id %}selected{% endif %}>{{ key.provider }} · {{ key.name }}{{ ' (disabled)' if not key.enabled }}</option>{% endfor %}</select></label>
+{{ control('Provider model ID','upstream',row.upstream) }}
+<label>Category<select name="category"><option value="standard">Standard</option><option value="premium" {% if row.category=='premium' %}selected{% endif %}>Premium</option></select></label>
+{{ control('Credits per request · Standard always costs 1','cost',row.cost if row else 1,'number',true,'min="1"') }}
+{{ control('Maximum input characters','input_limit',row.input_limit if row else 16000,'number',true,'min="1" max="16000"') }}
+{{ control('Maximum output tokens','output_limit',row.output_limit if row else 2048,'number',true,'min="1" max="131072"') }}
+<label class="wide">Description<textarea name="description" maxlength="500">{{ row.description or '' }}</textarea></label>
+<p class="wide">Saving creates an unpublished draft. Test the model before publishing it.</p>
+{% elif section=='plans' %}
+{{ control('Credits','credits',row.credits,'number',true,'min="1"') }}
+{{ control('Price in MMK','price',row.price if row else 0,'number',true,'min="0"') }}
+{{ toggle('Published','published',row.published) }}
+{% elif section=='payment-methods' %}
+{{ control('Recipient name','recipient',row.recipient,'text',false) }}
+{{ control('Wallet number','number',row.number,'tel',false) }}
+<label class="wide">Transfer instructions<textarea name="instructions" maxlength="1000">{{ row.instructions or '' }}</textarea></label>
+{{ picture('Wallet QR code',row.qr_id) }}
+{{ toggle('Accept payments','enabled',row.enabled) }}
+{% endif %}
+<div class="wide"><button class="button">{{ 'Save draft' if section=='models' else 'Save changes' }}</button></div>
+</form></details>
+{% endmacro %}
+{% block content %}
+<div class="eyebrow">GATEWAY ADMIN</div><h1>{{ title }}</h1>
+{% if section in ('overview','providers','models','keys','settings') and not items|selectattr('is_default')|list %}
+<div class="notice">No default model is live. <a href="/admin/models">Publish a standard model</a> to enable prompt-only requests.</div>
+{% endif %}
+{% if section=='overview' %}
+<div class="tiles">{% for caption,value,path in [('Revenue · MMK',stats.revenue,'payments'),('Active customers',stats.customers,'customers'),('Requests',stats.requests,'analytics'),('Awaiting review',stats.pending,'payments')] %}
+<a class="panel tile" href="/admin/{{ path }}"><span>{{ caption }}</span><strong>{{ '{:,}'.format(value) }}</strong></a>{% endfor %}</div>
+<section class="panel"><div class="split"><h2>Provider status</h2><a href="/admin/providers">Manage providers →</a></div>
+{% for p in services %}<div class="split line"><strong>{{ p.name }}</strong><span>{{ p.live }} of {{ p.total }} models published</span><span class="badge {{ 'badge-active' if p.enabled and p.live else 'badge-muted' }}">{{ 'Disabled' if not p.enabled else 'Configured' if p.live else 'Setup needed' }}</span></div>{% endfor %}</section>
+<div class="tiles links">{% for path,text in [('keys','Connect a key'),('models','Publish a model'),('customers','Register a customer'),('payments','Review payments')] %}<a class="panel" href="/admin/{{ path }}">{{ text }} →</a>{% endfor %}</div>
+{% elif section=='customers' %}{% include 'customers.html' %}
+{% elif section in ['providers','keys','models','plans','payment-methods'] %}
+<p class="lead">{{ {'providers':'Choose a format and an HTTPS endpoint. Tests use the first linked model with an enabled key.',
+'keys':'Credentials are encrypted and never displayed again. Tests use the first linked model.',
+'models':'Live tests send a short prompt to the provider and may incur provider charges. Set the standard default in Settings.',
+'plans':'Set a positive MMK price before publishing. Existing orders keep their original terms.',
+'payment-methods':'Set the merchant details customers will see at checkout. Changes apply to new orders.'}[section] }}</p>
+{% if section!='payment-methods' %}<section class="panel add">{{ editor() }}</section>{% endif %}
+{% for row in (services if section=='providers' else credentials if section=='keys' else items) %}
+<section class="panel record"><div class="split"><div>
+<h3>{{ row.wallet if section=='payment-methods' else row.name }}</h3>
+{% if section=='providers' %}<p>{{ row.kind }} · {{ row.endpoint }} · {{ row.timeout }}s</p><small>{{ row.live }} published of {{ row.total }} models</small>
+{% elif section=='keys' %}<p>{{ row.provider }} · {{ row.assigned or 'No model assigned' }}</p>
+{% elif section=='models' %}<p><code>{{ row.slug }}</code> · {{ row.provider }} / {{ row.credential }} · {{ row.upstream }}</p>
+<small>{{ row.category|title }} · {{ row.cost }} credit{{ 's' if row.cost!=1 }} · {{ 'Tested ' ~ row.tested_at ~ ' UTC' if row.tested_at else 'No current test' }} {{ '· Default' if row.is_default }}</small>
+{% elif section=='plans' %}<p>{{ row.credits }} credits · {{ '{:,}'.format(row.price) }} MMK</p>
+{% else %}<p>{{ row.recipient or 'No recipient' }} {{ row.number or '' }}</p>{% if row.qr_id %}<img width="112" alt="Saved QR" src="{{ url_for('wallet_qr',method_id=row.id) }}">{% endif %}{% endif %}</div>
+<div class="actions">
+{% if section in ('plans','models') %}<span class="badge {{ 'badge-active' if row.published else 'badge-muted' }}">{{ 'Published' if row.published else 'Draft' }}</span>
+{% else %}<span class="badge {{ 'badge-active' if row.enabled else 'badge-muted' }}">{{ 'Enabled' if row.enabled else 'Disabled' }}</span>{% endif %}
+{% if section in ['providers','keys','models'] %}{{ test(row.id) }}{% endif %}
+{% if section=='models' %}<form method="post">{{ token(row.id) }}<button class="small-button" name="action" value="{{ 'disable' if row.published else 'publish' }}" {% if not row.published and not row.tested_at %}disabled{% endif %}>{{ 'Disable' if row.published else 'Publish' }}</button></form>{% endif %}
+</div></div>{{ editor(row) }}</section>
+{% else %}<p class="lead">Add your first {{ 'credential' if section=='keys' else 'model' }} to get started.</p>{% endfor %}
+{% elif section=='payments' %}
+<p class="lead">Review pending orders against the incoming transfers in your merchant account.</p>
+{% for o in orders %}<section class="panel record"><div class="split"><h3>{{ o.name }} · {{ o.plan_name }}</h3><span class="badge {{ 'badge-active' if o.status=='approved' else 'badge-muted' }}">{{ o.status|title }}</span></div>
+<p>{{ o.id }} · {{ o.created_at }} UTC · {{ o.credits }} credits</p>
+<p><strong>{{ '{:,}'.format(o.price) }} MMK</strong> via {{ o.wallet }} to {{ o.recipient }} · {{ o.number }} · Ref <code>{{ o.reference or '—' }}</code></p>
+{% if o.status=='pending' %}
+<form method="post" class="review">{{ token(o.id) }}{{ toggle('I verified the reference, amount and recipient in my merchant account.','verified',false) }}<button class="button" name="action" value="approve">Approve and issue credits</button></form>
+<form method="post" class="review">{{ token(o.id) }}<input name="reason" maxlength="300" placeholder="Rejection reason shown to customer" aria-label="Rejection reason" required><button class="revoke-button" name="action" value="reject">Reject</button></form>
+{% elif o.reviewed_at %}<p>{{ o.reviewed_at }} UTC · {{ o.reason or 'Credits issued' }}</p>{% endif %}</section>
+{% else %}<div class="panel">No orders yet.</div>{% endfor %}
+{% elif section=='analytics' %}
+<section class="panel"><h3>Model popularity</h3><div class="table-scroll"><table><thead><tr><th>Model</th><th>Provider</th><th>Calls</th><th>Success</th><th>Failed</th><th>Avg ms</th><th>Credits</th></tr></thead><tbody>
+{% for r in summary %}<tr><td>{{ r.model_id }}</td><td>{{ r.provider }}</td><td>{{ r.total }}</td><td>{{ r.success }}</td><td>{{ r.failures }}</td><td>{{ r.average|int }}</td><td>{{ r.spent }}</td></tr>{% else %}<tr><td colspan="7">No calls yet.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel"><h3>Latest 100 requests</h3><div class="table-scroll"><table><thead><tr><th>UTC</th><th>Customer</th><th>Source</th><th>Model</th><th>Status</th><th>ms</th></tr></thead>
+<tbody>{% for r in logs %}<tr><td>{{ r.at }}</td><td>{{ r.name }}</td><td>{{ r.channel }} · {{ r.source }}</td><td>{{ r.model_id }}</td><td>{{ r.status }}</td><td>{{ r.duration_ms if r.duration_ms!=none else '—' }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% elif section=='settings' %}
+<section class="panel"><h3>Platform defaults</h3><form method="post" class="edit-form">{{ token() }}
+{{ control('Daily free requests for new customers','daily_default',default_limit,'number',true,'min="1" max="10000"') }}
+<label>Default standard model<select name="default">{% for r in items if r.category=='standard' and r.published %}<option value="{{ r.id }}" {% if r.is_default %}selected{% endif %}>{{ r.name }} · {{ r.slug }}</option>{% else %}<option value="">No standard models available</option>{% endfor %}</select></label>
+<div class="wide"><button class="button">Save defaults</button></div></form></section>
+{% endif %}
 {% endblock %}

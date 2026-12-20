@@ -117,3 +117,35 @@ code { padding: 2px 5px; border-radius: 5px; background: #f0f1fb; color: #4337bc
   .workspace { gap: 12px }
   .connect .row, .docs .row { flex-wrap: wrap }
 }
+
+nav.wrap {height:48px;overflow-x:auto;white-space:nowrap;gap:clamp(16px,3vw,34px)}
+nav.wrap a {flex:none}
+.bar {min-height:62px}
+select {display:block;width:100%;font:inherit;border:1px solid #cdd4e5;border-radius:10px;padding:12px;background:white;color:var(--ink);min-width:0}
+#description {margin-top:8px}
+.cost {font-size:14px;background:#f3f2ff;color:#4337bc;border-radius:10px;padding:12px}
+.cost a {margin-left:8px;text-decoration:underline}
+#balance,.price {font-size:28px;letter-spacing:-.04em}
+.catalog {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:18px;margin:22px 0}
+.product {display:flex;flex-direction:column;align-items:stretch;gap:14px;overflow-wrap:anywhere}
+.product form,.product>a {margin-top:auto}
+.product label {margin:0 0 12px}
+.product form button {width:100%}
+.product select,.product input {margin-top:8px}
+.examples {border-top:1px solid var(--line);padding-top:14px;font-size:14px}
+.examples .row {margin-bottom:8px}
+.instructions {white-space:pre-wrap}
+.qr {width:min(260px,100%);align-self:center}
+.success {color:#156650;background:#e2f7ee;padding:14px;border-radius:10px}
+main>p[role=status] {margin-bottom:16px}
+.scroll {overflow-x:auto;margin-bottom:18px}
+table {width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:14px}
+td,th {border-bottom:1px solid var(--line);padding:15px 14px}
+th {color:var(--muted);font-weight:600}
+@media(max-width:700px){.bar{padding-block:10px}.product .row{flex-wrap:wrap}.toolbar{flex-wrap:wrap}}
+
+.route a {white-space:nowrap}
+@media(max-width:540px) {
+  .route p:last-child {display:block;margin:4px 0 0}
+  .toolbar .note {font-size:12px}
+}

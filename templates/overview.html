@@ -1,0 +1,39 @@
+{% extends 'customer.html' %}
+{% block content %}
+<div class="heading">
+  <div><h1>Customer dashboard</h1><p>Usage and purchases for {{ account.name }}</p></div>
+  <a class="primary" href="/portal/playground">{{ icon('spark') }} Open playground</a>
+</div>
+<div class="catalog">
+  <section class="card product">
+    <h2>Free requests left</h2><strong class="price">{{ account.remaining }} <small>of {{ account.daily_limit }}</small></strong>
+    <p>Resets at midnight UTC, 06:30 Myanmar time.</p>
+    <a href="/portal/history">View usage history →</a>
+  </section>
+  <section class="card product">
+    <h2>Purchased credits</h2><strong class="price">{{ '{:,}'.format(account.paid_credits) }}</strong>
+    <p>Credits never expire. {{ pending }} payment{{ 's' if pending!=1 }} awaiting review.</p>
+    <a href="/pricing">Buy credits →</a>
+  </section>
+  <section class="card product">
+    <h2>Default model</h2>
+    {% if account.configured %}<strong class="price">{{ account.model_id }}</strong>
+    <p>{{ account.provider }} · One free request or one credit</p>
+    {% else %}<p>No standard default is available. Choose a published model or contact your administrator.</p>{% endif %}
+    <a href="/portal/models">Browse available models →</a>
+  </section>
+</div>
+<section class="card scroll">
+  <div class="row"><h2>Recent requests</h2><a href="/portal/history">View all →</a></div>
+  {% if latest %}
+  <table><thead><tr><th>UTC</th><th>Model</th><th>Source</th><th>Status</th></tr></thead><tbody>
+  {% for r in latest %}<tr><td>{{ r.at }}</td><td>{{ r.model_id }}</td><td>{{ r.source|title }}</td><td>{{ r.status }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="note">Run your first prompt in the playground or connect your application below.</p>{% endif %}
+</section>
+<section class="card connect">
+  <div class="row"><h2>{{ icon('code') }} API quickstart</h2>{{ copy('example', 'Copy cURL') }}</div>
+  <p>Set <code>GATEWAY_KEY</code> on your server to your customer key. <a href="/docs">Read the integration guide</a></p>
+  {% include 'curl.html' %}
+</section>
+{% endblock %}

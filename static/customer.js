@@ -24,7 +24,7 @@ document.addEventListener("click", async (event) => {
     input.value = "";
     input.dispatchEvent(new Event("input", {bubbles:true}));
     input.focus();
-    document.querySelectorAll("#output, #response .copy").forEach(el => el.remove());
+    document.querySelectorAll("#output, #receipt, #response .copy").forEach(el => el.remove());
     if (!document.querySelector("#playground button").disabled) {
       document.querySelector("#response .error")?.remove();
     }
@@ -40,9 +40,25 @@ document.addEventListener("click", async (event) => {
 document.addEventListener("input", ({target}) => {
   if (target.id === "prompt") {
     document.getElementById("counter").textContent =
-      Array.from(target.value).length.toLocaleString("en-US") + " / 16,000";
+      Array.from(target.value).length.toLocaleString("en-US") + " / " + target.maxLength.toLocaleString("en-US");
     target.setCustomValidity("");
   }
+});
+
+document.addEventListener("change", ({target}) => {
+  if (target.id !== "model") return;
+  const choice = target.selectedOptions[0].dataset;
+  const prompt = document.getElementById("prompt");
+  const amount = Number(choice.charge);
+  const blocked = amount > Number(target.dataset.balance);
+  prompt.maxLength = Number(choice.limit || 16000);
+  prompt.dispatchEvent(new Event("input", {bubbles:true}));
+  document.getElementById("description").textContent = choice.description || "";
+  document.getElementById("charge").textContent = !target.value ? "" :
+    "This run uses " + (amount ? amount + " paid credit" + (amount === 1 ? "" : "s") : "1 free request") + ".";
+  target.form.elements.quote.value = [target.value, choice.revision, amount].join(":");
+  target.form.querySelector("button").disabled = !target.value || blocked;
+  document.getElementById("buy").hidden = !blocked;
 });
 
 // Keep the prompt out of the URL and avoid repeating a paid POST on refresh.
@@ -53,6 +69,11 @@ document.addEventListener("submit", async (event) => {
   const prompt = form.querySelector("textarea");
   const run = form.querySelector("button");
   if (run.disabled) return;
+  if (Array.from(prompt.value).length > prompt.maxLength) {
+    prompt.setCustomValidity("Shorten the prompt for this model.");
+    prompt.reportValidity();
+    return;
+  }
   if (!prompt.value.trim()) {
     prompt.setCustomValidity("Enter a prompt.");
     prompt.reportValidity();
@@ -64,7 +85,9 @@ document.addEventListener("submit", async (event) => {
   const response = document.getElementById("response");
   response.textContent = "Waiting for the model…";
   try {
-    const reply = await fetch(form.action, {method:"POST", body:new FormData(form)});
+    const body = new FormData(form);
+    form.elements.model.disabled = true;
+    const reply = await fetch(form.action, {method:"POST", body});
     if (reply.redirected) {
       window.location.replace(reply.url);
       return;
@@ -78,7 +101,7 @@ document.addEventListener("submit", async (event) => {
     response.textContent = "Unable to confirm the result. Refresh to check your usage before retrying.";
     clear.disabled = prompt.readOnly = false;
     run.querySelector("span").textContent = "Run prompt";
-    run.disabled = false;
+    run.disabled = form.elements.model.disabled = false;
   }
 });
 

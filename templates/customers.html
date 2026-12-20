@@ -1,0 +1,44 @@
+<section class="panel register-panel"><div class="panel-heading"><span class="panel-icon teal">＋</span><div><h3>Register a customer</h3><p>A new client key will be shown once after registration.</p></div></div><form class="register-form" method="post" action="{{ url_for('register_client') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><label>Customer or application name<input name="name" required maxlength="100" placeholder="e.g. Support assistant"></label><label>Requests per day<input type="number" name="request_limit" min="1" max="10000" value="{{ default_limit }}" required></label><button class="button" type="submit">Create client key <span aria-hidden="true">→</span></button></form></section>
+<section class="panel client-panel">
+  <div class="client-panel-head">
+    <div><h3>Registered clients</h3><p>API and playground usage reset together at midnight UTC.</p></div>
+    <span class="count-badge">{{ clients|length }} total</span>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>CUSTOMER</th><th>STATUS</th><th>USED TODAY</th><th>FREE / DAY</th><th>KEY ACTIONS</th></tr></thead>
+      <tbody>
+      {% for client in clients %}
+        <tr>
+          <td>
+            <span class="client-name"><span class="client-avatar">{{ client.name[0]|upper }}</span>{{ client.name }}</span>
+            <small class="muted">{{ client.created_at }} UTC</small><div>{{ client.balance }} credits</div>
+          </td>
+          <td><span class="badge {{ 'badge-muted' if client.revoked_at else 'badge-active' }}">{{ 'Revoked' if client.revoked_at else 'Active' }}</span></td>
+          <td>{{ client.used }} / {{ client.request_limit }}</td>
+          {% if not client.revoked_at %}
+          <td>
+            <form class="inline-form" method="post" action="{{ url_for('update_client_limit', client_id=client.id) }}">
+              <input type="hidden" name="csrf" value="{{ session.csrf }}">
+              <label class="sr-only" for="limit-{{ client.id }}">Daily limit for {{ client.name }}</label>
+              <input id="limit-{{ client.id }}" type="number" name="request_limit" min="1" max="10000" value="{{ client.request_limit }}" required>
+              <button class="small-button">Save</button>
+            </form>
+          </td>
+          <td>
+            <form class="inline-form" method="post" action="{{ url_for('rotate_client', client_id=client.id) }}"
+                  onsubmit="return confirm('The current key and dashboard sessions will stop working immediately. Continue?')">
+              <input type="hidden" name="csrf" value="{{ session.csrf }}">
+              <button class="small-button">Replace</button>
+              <button class="revoke-button" formaction="{{ url_for('revoke_client', client_id=client.id) }}">Revoke</button>
+            </form>
+          </td>
+          {% else %}<td>{{ client.request_limit }}</td><td>—</td>{% endif %}
+        </tr>
+      {% else %}<tr><td class="empty-state" colspan="5">No customers yet. Register your first customer above.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="table-footnote">Replacing a key preserves usage. Revoking it permanently disables access.</p>
+</section>

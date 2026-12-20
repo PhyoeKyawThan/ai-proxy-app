@@ -11,7 +11,7 @@
     <pre class="key-value">{{ token }}</pre>
     <p>The customer can sign in with this key at <a href="{{ url_for('portal') }}">{{ url_for('portal', _external=True) }}</a> and use it as a bearer token from their server.</p>
     <div class="key-actions">
-      <a class="button" href="{{ url_for('dashboard') }}">Back to dashboard</a>
+      <a class="button" href="{{ url_for('manage',section='customers') }}">Back to customers</a>
       <a class="button button-quiet" href="{{ url_for('api_docs') }}">API guide</a>
     </div>
   </div>
