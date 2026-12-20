@@ -1,0 +1,55 @@
+{% extends 'customer.html' %}
+{% block content %}
+<div class="heading">
+  <div><h1>Customer dashboard</h1><p>Test your prompts and track today’s API usage.</p></div>
+  <a class="outline" href="{{ url_for('api_docs') }}">{{ icon('book') }} Integration guide</a>
+</div>
+<div class="workspace">
+  <section class="card playground">
+    <div class="row"><h2>{{ icon('spark') }} Playground</h2><button type="button" class="link" id="clear">Clear</button></div>
+    <form method="post" id="playground" action="{{ url_for('playground') }}">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}">
+      <label for="prompt">Prompt</label>
+      <textarea name="prompt" id="prompt" rows="6" required maxlength="{{ max_prompt }}" placeholder="Ask a question or describe a task…">{{ prompt|default('') }}</textarea>
+      <div class="row toolbar">
+        <span id="counter" class="note">{{ prompt|default('')|length }} / 16,000</span>
+        <button class="primary" {% if not account.configured or not account.remaining %}disabled{% endif %}>{{ icon('send') }}<span>Run prompt</span></button>
+      </div>
+      <p class="note">Each run uses one request from the same daily limit as your API calls.</p>
+    </form>
+    <div id="response" tabindex="-1" aria-live="polite">
+      <div class="row"><h3>Response</h3>{% if result %}{{ copy('output') }}{% endif %}</div>
+      {% if problem %}<p class="error" role="alert">{{ problem }}</p>{% endif %}
+      {% if result %}<pre id="output">{{ result.output }}</pre>{% endif %}
+      {% if not account.configured %}<p class="error">No provider key is configured. Contact your administrator.</p>
+      {% elif not account.remaining and not problem %}<p class="error">Daily limit reached. Come back after midnight UTC.</p>
+      {% elif not result and not problem %}<p class="placeholder">Your generated text will appear here.</p>{% endif %}
+    </div>
+  </section>
+  <aside>
+    <section class="card quota">
+      <div class="row"><h2>Daily usage</h2><span class="tag">UTC</span></div>
+      <div class="meter">
+        <svg viewBox="0 0 160 160" aria-hidden="true">
+          <circle cx="80" cy="80" r="71"/>
+          <circle class="progress" cx="80" cy="80" r="71" pathLength="100" stroke-dasharray="{{ 100 * account.used / ([account.daily_limit, account.used]|max) }} 100" transform="rotate(-90 80 80)"/>
+        </svg>
+        <div><strong>{{ account.used }}</strong><span>of {{ account.daily_limit }} used</span></div>
+      </div>
+      <div class="row"><span>Requests left</span><b>{{ account.remaining }}</b></div>
+      <p class="note">{{ icon('clock') }} Resets at 00:00 UTC</p>
+    </section>
+    <section class="card route">
+      <h2>Model</h2>
+      <p><b>{{ 'OpenAI' if account.provider == 'openai' else 'Gemini' }}</b></p>
+      <code>{{ account.model }}</code>
+      <p class="note">Your administrator selects the model for both the playground and the API.</p>
+    </section>
+  </aside>
+</div>
+<section class="card connect">
+  <div class="row"><h2>{{ icon('code') }} API quickstart</h2>{{ copy('example', 'Copy cURL') }}</div>
+  <p>Set <code>GATEWAY_KEY</code> on your server to the key you signed in with.</p>
+  {% include 'curl.html' %}
+</section>
+{% endblock %}

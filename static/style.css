@@ -4,3 +4,9 @@
 @media(max-width:1050px){.setup-grid{grid-template-columns:1fr}.register-form{grid-template-columns:1fr 1fr}.register-form .button{grid-column:1/-1;justify-self:start}}
 @media(max-width:760px){body{overflow-x:hidden}.app-shell{display:block}.sidebar{position:static;width:100%;height:auto;padding:15px 18px;min-width:0}.brand{margin:0 0 14px}.nav-label,.sidebar-bottom{display:none}.side-nav{display:flex}.nav-item{padding:9px 11px;font-size:12px}.topbar{height:59px;padding:0 18px}.admin-chip{display:none}.content{padding:28px 18px 50px}.main-area,.content,.client-panel,.table-scroll{min-width:0;max-width:100%}.page-heading{align-items:flex-start}.page-heading h1{font-size:28px}.stats-grid{grid-template-columns:1fr;gap:10px;margin-bottom:32px}.stat-card{min-height:104px;padding:18px}.stat-card strong{margin:6px 0 3px;font-size:23px}.register-form{grid-template-columns:1fr}.register-form .button{grid-column:auto}.form-grid{grid-template-columns:1fr}.provider-controls{flex-wrap:wrap}.provider-controls input{min-width:180px}}
 @media(max-width:480px){.page-heading{display:block}.page-heading .button{margin-top:16px}.topbar-title{font-size:11px}.panel{padding:19px}.provider-controls .button{width:100%}}
+
+.test-route { display:flex; align-items:center; gap:12px; margin-top:18px; border-top:1px solid var(--line); padding-top:18px }
+.test-route small { color:#52617b; line-height:1.5 }
+.client-name, .key-wrap, .stat-detail { overflow-wrap:anywhere }
+.client-panel .inline-form input[type=number] { width:85px }
+@media(max-width:480px){.test-route{align-items:start;flex-direction:column}}

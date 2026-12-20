@@ -1,20 +1,61 @@
-{% extends 'base.html' %}{% block title %}API documentation{% endblock %}{% block content %}
-<h2>External software API</h2><div class="card"><h3>Registration</h3><p>Ask the gateway administrator to register your software by name in the dashboard. The administrator will give you a client API key. Store it securely on your server. If it is lost or exposed, ask the administrator to revoke it and create a replacement.</p></div>
-<div class="card"><h3>Generate text</h3><p><code>POST /api/v1/generate</code> with <code>Content-Type: application/json</code> and <code>Authorization: Bearer YOUR_CLIENT_KEY</code>. Send a non-empty text prompt up to 16,000 characters. The administrator selects the provider and model.</p>
-<pre>curl -X POST "https://YOUR_USERNAME.pythonanywhere.com/api/v1/generate" \
-  -H "Authorization: Bearer YOUR_CLIENT_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"prompt":"Write a short greeting"}'</pre>
-<p>Success (HTTP 200):</p><pre>{"output":"Hello!","provider":"openai","model":"gpt-4o-mini"}</pre>
-<p>Python example:</p><pre>import requests
+{% extends 'customer.html' %}
+{% block title %}API documentation{% endblock %}
+{% block content %}
+<article class="docs">
+  <h1>API documentation</h1>
+  <p>Send a prompt from your server and receive a single JSON response. The administrator sets the provider, model and daily allowance.</p>
+  <section class="card">
+    <h2>Get access</h2>
+    <p>Ask your administrator to register your application and send you its gateway key privately. Use it to <a href="{{ url_for('portal') }}">open the customer dashboard</a> or authenticate API calls.</p>
+    <p>Store the key in a server environment variable named <code>GATEWAY_KEY</code>. Keep it out of frontend code, URLs and source control. If it is lost or exposed, ask the administrator to replace it.</p>
+    <p>Send <code>Authorization: Bearer YOUR_CLIENT_KEY</code> with each request. Browser sign-in only grants access to the dashboard and playground.</p>
+  </section>
+  <section class="card">
+    <div class="row"><h2>Generate text</h2>{{ copy('example', 'Copy cURL') }}</div>
+    <p><code>POST /api/v1/generate</code> accepts a JSON object with one non-empty <code>prompt</code> of up to 16,000 characters. Use UTF-8 and keep the whole body within 64 KiB.</p>
+    {% include 'curl.html' %}
+    <h3>Example response</h3>
+    <pre class="snippet">{"output":"Hello!","provider":"openai","model":"gpt-4o-mini"}</pre>
+    <div class="row"><h3>Python with requests</h3>{{ copy('python') }}</div>
+    <pre id="python" class="snippet">import os
+import requests
 
 response = requests.post(
-    "https://YOUR_USERNAME.pythonanywhere.com/api/v1/generate",
-    headers={"Authorization": "Bearer YOUR_CLIENT_KEY"},
+    "{{ url_for('generate', _external=True) }}",
+    headers={"Authorization": "Bearer " + os.environ["GATEWAY_KEY"]},
     json={"prompt": "Write a short greeting"},
     timeout=40,
 )
 response.raise_for_status()
-print(response.json()["output"])</pre></div>
-<div class="card"><h3>Request limits and errors</h3><p>The administrator sets a request limit for each client, from 1 to 10,000 requests per day (default 20). The count resets at midnight UTC each day. Valid prompt requests count even if the provider fails. When the limit is exceeded, retry after the seconds shown in the <code>Retry-After</code> response header.</p><p>All API errors have this shape: <code>{"error":{"code":"invalid_request","message":"..."}}</code>.</p><table><tr><th>HTTP</th><th>Code</th><th>Meaning</th></tr><tr><td>400</td><td>invalid_request</td><td>Prompt missing, invalid, or too long</td></tr><tr><td>401</td><td>unauthorized</td><td>Client key missing, wrong, or revoked</td></tr><tr><td>413</td><td>payload_too_large</td><td>Request body exceeds 64 KB</td></tr><tr><td>429</td><td>rate_limit_exceeded</td><td>Client request limit reached; see Retry-After</td></tr><tr><td>502</td><td>provider_error</td><td>Provider rejected the request or returned an invalid response</td></tr><tr><td>503</td><td>provider_unavailable</td><td>Active provider key is not configured or cannot be decrypted</td></tr><tr><td>504</td><td>provider_timeout</td><td>Provider did not respond within 30 seconds</td></tr></table></div>
+print(response.json()["output"])</pre>
+  </section>
+  <section class="card">
+    <div class="row"><h2>Check usage</h2>{{ copy('usage', 'Copy cURL') }}</div>
+    <p><code>GET /api/v1/usage</code> returns the current key’s usage without spending a request. The model is shared across customers. <code>configured</code> means a provider key is saved. It does not guarantee an upstream response.</p>
+    <pre class="snippet" id="usage">curl "{{ url_for('customer_usage', _external=True) }}" \
+  -H "Authorization: Bearer $GATEWAY_KEY"</pre>
+    <h3>Example response</h3>
+    <pre class="snippet">{
+  "name": "Support assistant",
+  "provider": "openai", "model": "gpt-4o-mini", "configured": true,
+  "daily_limit": 20, "used": 3, "remaining": 17,
+  "resets_at": "2026-12-21T00:00:00Z"
+}</pre>
+    <p>Limits range from 1 to 10,000 requests per day and default to 20. Both the API and playground count toward this limit. Each attempt sent to the provider counts, including failures. Invalid prompts, missing configuration and requests rejected at the limit do not count. Usage resets daily at midnight UTC.</p>
+    <p>The gateway forwards prompts to the configured provider. It stores usage counts and does not save prompt or response text.</p>
+  </section>
+  <section class="card">
+    <h2>Errors</h2>
+    <pre class="snippet">{"error":{"code":"invalid_request","message":"..."}}</pre>
+    <dl>
+      <dt>400 · invalid_request</dt><dd>Check that your JSON contains a valid text prompt.</dd>
+      <dt>401 · unauthorized</dt><dd>The key is missing, invalid, replaced or revoked.</dd>
+      <dt>413 · payload_too_large</dt><dd>Reduce the request body to 64 KiB or less.</dd>
+      <dt>429 · rate_limit_exceeded</dt><dd>Wait the number of seconds in the Retry-After header before retrying.</dd>
+      <dt>502 · provider_error</dt><dd>The upstream provider rejected the request or returned no usable text.</dd>
+      <dt>503 · provider_unavailable</dt><dd>The provider key is missing or unreadable. Contact the administrator.</dd>
+      <dt>504 · provider_timeout</dt><dd>The provider timed out. A retry will use another request.</dd>
+    </dl>
+  </section>
+</article>
 {% endblock %}

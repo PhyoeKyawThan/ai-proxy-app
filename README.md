@@ -1,6 +1,14 @@
 # AI Provider Gateway
 
-A Flask app for one administrator to manage OpenAI and Gemini keys and issue API keys to external software. External clients send text prompts to one JSON endpoint. The administrator chooses the active provider and model.
+Serve text generation from your own OpenAI or Gemini account using Flask and SQLite. An administrator selects one shared provider and model and issues a gateway key for each customer application. Customers can run prompts from their browser or their server. The same daily quota covers both.
+
+| Path | Purpose |
+| --- | --- |
+| `/` and `/portal` | Customer sign-in, playground and daily usage |
+| `/docs` | Public API reference and copyable examples |
+| `/login` and `/dashboard` | Administrator sign-in, provider configuration and access management |
+| `POST /api/v1/generate` | Send a text prompt with a bearer key |
+| `GET /api/v1/usage` | Read the current key’s quota and active model |
 
 ## Local setup
 
@@ -29,37 +37,67 @@ flask --app app:create_app set-admin-password
 flask --app app:create_app run
 ```
 
-Open `/login`. Add a provider key, select its provider and model, and register a client. The newly issued client key is displayed once. Back up the SQLite database and encryption key separately. A password reset can be done with the same `set-admin-password` command.
+Back up the SQLite database and encryption key separately. Use the same `set-admin-password` command to reset the administrator password.
 
-## Client registration and API
+## Serving customers
 
-The administrator registers each external application by name in `/dashboard`, then privately supplies its generated API key to the application owner. The key is a bearer credential and must be stored server-side. The administrator can revoke a client in the dashboard; a replacement requires a new registration. Public API documentation is also available at `/docs`.
+1. Open `/login`, save a provider key and select a model available to that account. Save the route, then use **Test saved route** to send one small live request. It can incur provider charges. It does not use a customer's quota.
+2. Under **Register a customer**, enter the customer's application name and daily limit. Send the one-time key privately with your `/portal` URL. Anyone holding that key can generate text and see that application's usage.
+3. The customer signs in at `/portal` with the gateway key. A signed browser session lasts up to eight hours. The playground runs single prompts and displays the result. Refresh the dashboard to see requests made by other software. Use **Sign out** on shared computers.
+4. The admin dashboard shows usage by customer. **Replace** issues a new key for the same application and preserves the counter and daily limit. **Revoke** disables the application. Both invalidate the previous key and associated browser sessions on their next request.
+
+The gateway sends prompts to the configured provider and stores usage counters without saving the prompt or generated text. Provider data handling and charges depend on your account. The service uses administrator-issued access and does not collect customer payments.
+
+## Developer API
+
+Store the customer key in the calling server’s `GATEWAY_KEY` environment variable. Keep it out of client-side code, URLs and source control. Use HTTPS for your deployment. The public guide at `/docs` includes examples for the current host.
 
 ```bash
-curl -X POST 'https://YOUR_USERNAME.pythonanywhere.com/api/v1/generate' \
-  -H 'Authorization: Bearer YOUR_CLIENT_KEY' \
-  -H 'Content-Type: application/json' \
+curl -X POST "https://YOUR_USERNAME.pythonanywhere.com/api/v1/generate" \
+  -H "Authorization: Bearer $GATEWAY_KEY" \
+  -H "Content-Type: application/json" \
   -d '{"prompt":"Write a short greeting"}'
 ```
 
-The request body is `{"prompt":"..."}`. The prompt must contain non-whitespace text and be at most 16,000 characters. A successful request returns HTTP 200:
+Send a non-empty prompt of at most 16,000 characters within a 64 KiB JSON request body. The response is a single JSON object.
 
 ```json
 {"output":"Hello!","provider":"openai","model":"gpt-4o-mini"}
 ```
 
-Errors return `{"error":{"code":"...","message":"..."}}`: `400 invalid_request`, `401 unauthorized`, `413 payload_too_large`, `429 rate_limit_exceeded`, `502 provider_error`, `503 provider_unavailable`, or `504 provider_timeout`. The selected provider and model are controlled by the administrator. Requests are non-streaming.
+### Checking usage
 
-The administrator can set each client's limit when registering it and change it later in the dashboard. The default for new clients is 20 requests per day; allowed values are 1–10,000. Limits reset at midnight UTC. Existing clients keep their saved numeric limit, now interpreted per day; adjust them in the dashboard after deploying. Valid prompt requests count even if the provider fails. A `429 rate_limit_exceeded` response includes a `Retry-After` header containing seconds until the next UTC day.
+```bash
+curl "https://YOUR_USERNAME.pythonanywhere.com/api/v1/usage" \
+  -H "Authorization: Bearer $GATEWAY_KEY"
+```
 
-Python client example:
+```json
+{
+  "name": "Support assistant",
+  "provider": "openai",
+  "model": "gpt-4o-mini",
+  "configured": true,
+  "daily_limit": 20,
+  "used": 3,
+  "remaining": 17,
+  "resets_at": "2026-12-21T00:00:00Z"
+}
+```
+
+The `configured` field indicates that a provider key is saved. Each customer gets 1–10,000 requests per day, default 20. Usage resets at midnight UTC. Attempts sent to the provider count even if the provider fails. Usage checks, invalid prompts, missing or unreadable provider credentials and requests blocked by the daily limit do not consume requests.
+
+Errors use `{"error":{"code":"...","message":"..."}}`. The API returns `400 invalid_request`, `401 unauthorized`, `413 payload_too_large`, `429 rate_limit_exceeded`, `502 provider_error`, `503 provider_unavailable` or `504 provider_timeout`. On HTTP 429, wait the number of seconds given by the `Retry-After` header.
+
+### Python client
 
 ```python
+import os
 import requests
 
 response = requests.post(
     "https://YOUR_USERNAME.pythonanywhere.com/api/v1/generate",
-    headers={"Authorization": "Bearer YOUR_CLIENT_KEY"},
+    headers={"Authorization": "Bearer " + os.environ["GATEWAY_KEY"]},
     json={"prompt": "Write a short greeting"},
     timeout=40,
 )
@@ -69,13 +107,21 @@ print(response.json()["output"])
 
 ## PythonAnywhere deployment
 
+### Updating an existing installation
+
+Back up the database. In the project's Bash console run `git pull --ff-only origin main`, then reload the Web app. Keep the same encryption key, session secret and database path. Existing keys, limits and counters from the daily quota version continue to work. If you configured a static mapping, make sure `/static/` points to this project's `static/` directory. Enable HTTPS before distributing customer keys.
+
+Sign in at `/login` and use **Test saved route**. Create a test key and use a private browser window to verify `/portal`, submit one prompt, then check `/api/v1/usage` using that key. Check the reported model and count before inviting customers.
+
+### First deployment
+
 1. Upload this project to your PythonAnywhere home directory. Create a virtual environment for the Python version selected in the Web tab and run `pip install -r requirements.txt` in it.
 2. Set `FLASK_SECRET_KEY` and `ENCRYPTION_KEY` as environment variables for the web app. In a Bash console with those variables set, run `flask --app app:create_app set-admin-password`. Use the same `DATABASE_PATH` for the console and web app if you override it. Keep the database in a writable, persistent directory.
 3. Create a **Manual configuration** web app in the Web tab, select the same Python version and virtual environment, and edit its WSGI file to add your project directory to `sys.path` and import `application` from `wsgi.py`:
 
    ```python
    import sys
-   sys.path.insert(0, '/home/YOUR_USERNAME/ai-provider')
+   sys.path.insert(0, '/home/YOUR_USERNAME/ai-proxy-app')
    from wsgi import application
    ```
 

@@ -1,0 +1,48 @@
+{% macro icon(name) -%}
+<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {% if name == 'copy' %}<rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>
+  {% elif name == 'spark' %}<path d="M10 4q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6"/>
+  {% elif name == 'exit' %}<path d="M10 4H5q-2 0-2 2v12q0 2 2 2h5m6-13 5 5-5 5m5-5H9"/>
+  {% elif name == 'key' %}<circle cx="16" cy="8" r="6"/><path d="m11 12-9 9h5v-3h3l4-4m4-8h.01"/>
+  {% elif name == 'book' %}<path d="M3 5q4-2 9 1 5-3 9-1v15q-4-2-9 1-5-3-9-1ZM12 6v15"/>
+  {% elif name == 'clock' %}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+  {% elif name == 'code' %}<path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 3l-4 18"/>
+  {% elif name == 'send' %}<path d="M3 3l18 9-18 9 3-9Zm3 9h15"/>
+  {% else %}<path d="M4 12h16m-7-7 7 7-7 7"/>{% endif %}
+</svg>
+{%- endmacro %}
+{% macro copy(id, label='Copy') -%}
+<button type="button" class="copy" data-copy="{{ id }}" aria-live="polite">{{ icon('copy') }}<span>{{ label }}</span></button>
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}Customer dashboard{% endblock %} · AI Gateway</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='customer.css') }}">
+  <script defer src="{{ url_for('static', filename='customer.js') }}"></script>
+</head>
+<body>
+<header><div class="bar wrap">
+  <a class="logo" href="{{ url_for('index') }}">
+    <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#5444e8"/><path d="M7 24 15 10h6l-8 14Z" fill="white"/><path d="M17 24 23 14l6 10Z" fill="#bfb8ff"/></svg>AI Gateway
+  </a>
+  <nav>
+    <a href="{{ url_for('portal') }}" {% if request.endpoint in ('portal', 'playground') %}aria-current="page"{% endif %}>{{ 'Dashboard' if account or customer else 'Customer access' }}</a>
+    <a href="{{ url_for('api_docs') }}" {% if request.endpoint == 'api_docs' %}aria-current="page"{% endif %}>API docs</a>
+  </nav>
+  <div class="identity">
+    {% if account or customer %}
+      {% if account %}<span class="identity-name">{{ account.name }}</span>{% endif %}
+      <form method="post" action="{{ url_for('leave_portal') }}">
+        <input type="hidden" name="csrf" value="{{ session.csrf }}">
+        <button class="link">{{ icon('exit') }} Sign out</button>
+      </form>
+    {% elif session.admin %}<a href="{{ url_for('dashboard') }}">Admin dashboard</a>
+    {% else %}<a href="{{ url_for('login') }}">Admin login</a>{% endif %}
+  </div>
+</div></header>
+<main class="wrap">{% block content %}{% endblock %}</main>
+</body>
+</html>

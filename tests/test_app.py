@@ -1,8 +1,12 @@
 import os
+import re
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock, patch
+
+import requests
 
 from cryptography.fernet import Fernet
 
@@ -39,8 +43,108 @@ class GatewayTests(unittest.TestCase):
         response = self.client.post("/clients", data={"name": "Example", "csrf": csrf})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["Cache-Control"], "no-store")
-        import re
         return re.search(rb"gw_[A-Za-z0-9_-]+", response.data).group().decode()
+
+    def customer_login(self, token):
+        browser = self.app.test_client()
+        browser.get("/portal")
+        with browser.session_transaction() as state:
+            csrf = state["csrf"]
+        page = browser.post("/portal", data={"csrf": csrf, "client_key": token}, follow_redirects=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Playground", page.data)
+        self.assertNotIn(token.encode(), page.data)
+        self.assertEqual(page.headers["Cache-Control"], "no-store")
+        with browser.session_transaction() as state:
+            self.assertNotIn(token, str(state))
+            return browser, state["csrf"]
+
+    @patch("app.call_provider", return_value="<script>alert(1)</script>")
+    def test_customer_isolation_and_shared_quota(self, provider):
+        admin = self.login()
+        token = self.register(admin)
+        other = self.register(admin)
+        self.client.post("/clients/1/limit", data={"csrf": admin, "request_limit": "2"})
+        self.client.post("/providers/openai", data={"csrf": admin, "api_key": "hidden-key"})
+        browser, csrf = self.customer_login(token)
+        auth = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(browser.get("/dashboard").location, "/login")
+        self.assertEqual(browser.post("/clients/1/rotate", data={"csrf": csrf}).location, "/login")
+        self.assertEqual(browser.get("/api/v1/usage").status_code, 401)
+        self.assertEqual(browser.post("/portal/generate", data={"prompt": "Hi"}).status_code, 400)
+        self.assertEqual(browser.get("/api/v1/usage", headers=auth).json["remaining"], 2)
+        page = browser.post("/portal/generate", data={"csrf": csrf, "prompt": "Hi"})
+        self.assertIn(b"&lt;script&gt;alert(1)&lt;/script&gt;", page.data)
+        self.assertNotIn(b"hidden-key", page.data)
+        self.assertNotIn(b"alert(1)", browser.get("/portal").data)
+        self.assertEqual(browser.post("/api/v1/generate", headers=auth, json={"prompt": "Hi"}).status_code, 200)
+        blocked = browser.post("/portal/generate", data={"csrf": csrf, "prompt": "Hi"})
+        self.assertEqual(blocked.status_code, 429)
+        self.assertGreater(int(blocked.headers["Retry-After"]), 0)
+        self.assertEqual(browser.get("/api/v1/usage", headers=auth).json["used"], 2)
+        self.assertEqual(browser.get("/api/v1/usage", headers={"Authorization": f"Bearer {other}"}).json["used"], 0)
+        self.client.post("/clients/1/limit", data={"csrf": admin, "request_limit": "3"})
+        self.assertEqual(browser.post("/portal/generate", data={"csrf": csrf, "prompt": "Hi"}).status_code, 200)
+        self.assertEqual(provider.call_count, 3)
+        self.assertIn(b"3 / 3", self.client.get("/dashboard").data)
+
+    def test_key_replacement_revocation_and_session_expiry(self):
+        admin = self.login()
+        token = self.register(admin)
+        self.client.post("/providers/openai", data={"csrf": admin, "api_key": "hidden-key"})
+        browser, csrf = self.customer_login(token)
+        with patch("app.call_provider", return_value="ok"):
+            browser.post("/portal/generate", data={"csrf": csrf, "prompt": "Hi"})
+        page = self.client.post("/clients/1/rotate", data={"csrf": admin})
+        new_token = re.search(rb"gw_[A-Za-z0-9_-]+", page.data).group().decode()
+        self.assertEqual(browser.get("/api/v1/usage", headers={"Authorization": f"Bearer {token}"}).status_code, 401)
+        self.assertEqual(browser.get("/api/v1/usage", headers={"Authorization": f"Bearer {new_token}"}).json["used"], 1)
+        self.assertEqual(browser.post("/portal/generate", data={"csrf": csrf, "prompt": "Hi"}).location, "/portal")
+        self.assertNotIn(b"Playground", browser.get("/portal").data)
+        browser, csrf = self.customer_login(new_token)
+        with browser.session_transaction() as state:
+            state["expires"] = 0
+        self.assertNotIn(b"Playground", browser.get("/portal").data)
+        browser, csrf = self.customer_login(new_token)
+        self.client.post("/clients/1/revoke", data={"csrf": admin})
+        self.assertNotIn(b"Playground", browser.get("/portal").data)
+        with browser.session_transaction() as state:
+            failed = browser.post("/portal", data={"csrf": state["csrf"], "client_key": new_token})
+        self.assertEqual(failed.status_code, 401)
+        self.assertNotIn(new_token.encode(), failed.data)
+
+    def test_live_check_and_usage_are_separate(self):
+        admin = self.login()
+        token = self.register(admin)
+        headers = {"Authorization": f"Bearer {token}"}
+        self.assertEqual(self.client.post("/api/v1/generate", headers=headers, json={"prompt": "Hi"}).status_code, 503)
+        self.client.post("/providers/openai", data={"csrf": admin, "api_key": "hidden-key"})
+        with patch("app.call_provider", side_effect=requests.HTTPError("secret", response=Mock(status_code=404))):
+            page = self.client.post("/providers/test", data={"csrf": admin}, follow_redirects=True)
+            self.assertIn(b"HTTP 404", page.data)
+            self.assertNotIn(b"secret", page.data)
+        self.assertEqual(self.client.get("/api/v1/usage", headers=headers).json["used"], 0)
+        with patch("app.call_provider", side_effect=requests.Timeout()):
+            response = self.client.post("/api/v1/generate", headers=headers, json={"prompt": "Hi"})
+        self.assertEqual(response.status_code, 504)
+        self.assertEqual(self.client.get("/api/v1/usage", headers=headers).json["used"], 1)
+        self.assertIn(b"/api/v1/usage", self.client.get("/docs").data)
+
+    @patch("app.call_provider", return_value="ok")
+    def test_concurrent_requests_respect_last_slot(self, provider):
+        admin = self.login()
+        token = self.register(admin)
+        self.client.post("/providers/openai", data={"csrf": admin, "api_key": "hidden-key"})
+        self.client.post("/clients/1/limit", data={"csrf": admin, "request_limit": "1"})
+
+        def submit(_):
+            return self.app.test_client().post(
+                "/api/v1/generate", json={"prompt": "Hi"}, headers={"Authorization": f"Bearer {token}"}
+            ).status_code
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            self.assertEqual(sorted(pool.map(submit, range(4))), [200, 429, 429, 429])
+        provider.assert_called_once()
 
     def test_login_and_admin_protection(self):
         self.assertEqual(self.client.get("/dashboard").status_code, 302)
@@ -151,6 +255,8 @@ class GatewayTests(unittest.TestCase):
         post.return_value.json.return_value = {"candidates": [{"content": {"parts": [{"text": "Gemini output"}]}}]}
         self.assertEqual(call_provider("gemini", "gemini-3.5-flash-lite", "key", "Hi", 30), "Gemini output")
         self.assertIn("x-goog-api-key", post.call_args.kwargs["headers"])
+        call_provider("gemini", "models/gemini-3.5-flash-lite", "key", "Hi", 30)
+        self.assertTrue(post.call_args.args[0].endswith("/v1beta/models/gemini-3.5-flash-lite:generateContent"))
 
 
 if __name__ == "__main__":

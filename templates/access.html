@@ -1,0 +1,29 @@
+{% extends 'customer.html' %}
+{% block title %}Customer access{% endblock %}
+{% block content %}
+<section class="welcome">
+  <div class="intro">
+    <svg class="orbit" viewBox="0 0 440 330" aria-hidden="true" fill="none">
+      <defs><linearGradient id="ribbon" x1="0" y1="0" x2="1" y2="1">
+        <stop stop-color="#8d80ff"/><stop offset=".5" stop-color="#513ae1"/><stop offset="1" stop-color="#3daef3"/>
+      </linearGradient></defs>
+      <g stroke="url(#ribbon)" stroke-width="1.4">
+      {% for i in range(42) %}<ellipse cx="220" cy="165" rx="180" ry="68" transform="rotate({{ i*2.1-60 }} 220 165)"/>{% endfor %}
+      </g>
+    </svg>
+    <h1>AI Gateway</h1>
+    <p>Try prompts, track your daily usage and connect your software to the text generation API.</p>
+  </div>
+  <form class="card sign-in" method="post" action="{{ url_for('portal') }}">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <div class="badge">{{ icon('key') }}</div>
+    <h2>Customer sign-in</h2>
+    <p>Use the same key you use for API requests.</p>
+    {% if invalid %}<p class="error" role="alert">This key is invalid or has been revoked. Check the key or contact your administrator.</p>{% endif %}
+    <label for="client-key">Gateway API key</label>
+    <input type="password" id="client-key" name="client_key" required maxlength="256" autocomplete="off" placeholder="gw_…">
+    <button class="primary">Open dashboard {{ icon('arrow') }}</button>
+    <p class="note">Need a key? Ask the gateway administrator to register your application.</p>
+  </form>
+</section>
+{% endblock %}

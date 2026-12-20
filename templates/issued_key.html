@@ -1,1 +1,19 @@
-{% extends 'base.html' %}{% block title %}New client key{% endblock %}{% block breadcrumb %}Client created{% endblock %}{% block content %}<div class="key-wrap"><div class="eyebrow">CLIENT REGISTERED</div><h1>Your new client key</h1><p>The key for <strong>{{ name }}</strong> is ready. Copy it now; it will not be displayed again.</p><div class="panel key-panel"><span class="stat-label">API KEY</span><pre class="key-value">{{ token }}</pre><p class="field-hint">Store this key securely on your client server. Do not put it in browser code.</p><div class="key-actions"><a class="button" href="{{ url_for('api_docs') }}">Read API guide <span aria-hidden="true">↗</span></a><a class="button button-quiet" href="{{ url_for('dashboard') }}">Back to dashboard</a></div></div></div>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Customer key{% endblock %}
+{% block breadcrumb %}Customer access{% endblock %}
+{% block content %}
+<div class="key-wrap">
+  <div class="eyebrow">{{ 'KEY REPLACED' if rotated else 'CUSTOMER REGISTERED' }}</div>
+  <h1>Customer access for {{ name }}</h1>
+  <p>Send this key privately to the customer. This is the only time it will be shown.</p>
+  <div class="panel key-panel">
+    <span class="stat-label">GATEWAY API KEY</span>
+    <pre class="key-value">{{ token }}</pre>
+    <p>The customer can sign in with this key at <a href="{{ url_for('portal') }}">{{ url_for('portal', _external=True) }}</a> and use it as a bearer token from their server.</p>
+    <div class="key-actions">
+      <a class="button" href="{{ url_for('dashboard') }}">Back to dashboard</a>
+      <a class="button button-quiet" href="{{ url_for('api_docs') }}">API guide</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
